@@ -1,0 +1,12 @@
+[package]
+name = "shop-ai"
+version = "0.1.0"
+edition = "2021"
+description = "Rust/WASM batch similarity ranking for the shop product image matcher"
+license = "MIT"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+wasm-bindgen = "0.2"
