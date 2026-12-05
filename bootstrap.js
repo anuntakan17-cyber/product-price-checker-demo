@@ -5,7 +5,9 @@ try {
   await initialize();
   window.ShopCore = createShopCore(wasm);
   const script = document.createElement("script");
-  script.src = "./app.js";
+  const version = new URL(import.meta.url).searchParams.get("v");
+  script.src =
+    "./app.js" + (version ? "?v=" + encodeURIComponent(version) : "");
   script.onerror = () => {
     document.getElementById("syncStatus").textContent =
       "โหลดหน้าเว็บไม่ครบ กรุณารีเฟรช";
