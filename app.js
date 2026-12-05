@@ -28,10 +28,11 @@ const seed = [
   },
 ];
 let selectedSearchProductId = null;
-let products =
-  JSON.parse(localStorage.getItem("price-products") || "null") || seed;
+let products = readStored(localStorage, "price-products", seed);
 let stream = null;
-let cart = [];
+let cart = readStored(sessionStorage, "shop-cart", []);
+if (!Array.isArray(cart)) cart = [];
+if (!Array.isArray(products)) products = seed;
 let visionPipeline = null,
   visionPipelinePromise = null;
 let embeddingCache = new Map();
@@ -46,6 +47,9 @@ let cloud = null,
   editingProductId = null;
 let productPhotoItems = [],
   photoDraftVersion = 0,
+  productDraftId = null,
+  productSaveRequest = null,
+  editingRevision = null,
   photosPending = 0,
   savingProduct = false;
 let checkoutBusy = false,
@@ -100,13 +104,16 @@ function localProduct(r) {
     img: r.img || "",
     images: r.images || [],
     learned: r.learned || [],
+    revision: Number(r.revision || 1),
   };
 }
 async function startCloud() {
   try {
     let { createClient } =
       await import("https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0/+esm");
-    cloud = createClient(SUPABASE_URL, SUPABASE_KEY);
+    cloud = createClient(SUPABASE_URL, SUPABASE_KEY, {
+      global: { fetch: shopFetch },
+    });
     let {
       data: { session },
     } = await cloud.auth.getSession();
@@ -215,6 +222,8 @@ async function signOut() {
   showView("scan");
 }
 async function handleSession(session) {
+  const sessionVersion = ++accountVersion;
+  clearPrivateViews();
   cloudUser = session?.user || null;
   cloudReady = false;
   cloudRole = null;
@@ -238,6 +247,7 @@ async function handleSession(session) {
       .select("role")
       .eq("user_id", cloudUser.id)
       .maybeSingle();
+    if (sessionVersion !== accountVersion) return;
     if (!error && member) {
       cloudRole = member.role;
       cloudReady = true;
@@ -252,8 +262,10 @@ async function handleSession(session) {
       if (cloudRole === "owner") await renderStaff();
     } else syncStatus(error ? "บัญชียังเชื่อมข้อมูลร้านไม่ได้" : "บัญชีนี้ยังไม่มีสิทธิ์จัดการร้าน");
   } else syncStatus("ค้นหาราคาได้เลย · ไม่ต้องเข้าสู่ระบบ");
+  if (sessionVersion !== accountVersion) return;
   await loadCloudProducts();
   subscribeCloud();
+  renderRecovery();
 }
 function subscribeCloud() {
   if (!cloud) return;
@@ -269,7 +281,11 @@ function subscribeCloud() {
       { event: "INSERT", schema: "public", table: "product_learning" },
       (payload) => addSharedLearning(payload.new),
     )
-    .subscribe();
+    .subscribe((status) => {
+      if (status === "SUBSCRIBED") refreshShop();
+      if (["CHANNEL_ERROR", "TIMED_OUT", "CLOSED"].includes(status))
+        syncStatus("การซิงค์ขาดช่วง · กรุณาตรวจราคาก่อนรับเงิน");
+    });
 }
 async function loadSharedLearning() {
   if (!cloud) return;
@@ -299,11 +315,31 @@ function addSharedLearning(row) {
 }
 async function loadCloudProducts() {
   if (!cloud) return;
-  let { data, error } = await cloud.from("products").select("*").order("id");
+  const version = accountVersion;
+  let data = [],
+    error = null,
+    after = 0;
+  for (;;) {
+    const page = await cloud
+      .from("products")
+      .select("*")
+      .gt("id", after)
+      .order("id")
+      .limit(100);
+    if (page.error) {
+      error = page.error;
+      break;
+    }
+    if (version !== accountVersion) return;
+    data.push(...(page.data || []));
+    if (!page.data?.length || page.data.length < 100) break;
+    after = page.data.at(-1).id;
+  }
   if (error) {
     syncStatus("อ่านข้อมูลร้านไม่ได้ · ตรวจสอบการเชื่อมต่อ");
     return;
   }
+  lastProductSync = Date.now();
   if (data.length) {
     products = data.map(localProduct);
     persistProducts();
@@ -343,10 +379,16 @@ async function importLocalProducts() {
     toast("ไม่พบสินค้าในเครื่องนี้");
     return;
   }
-  let { error } = await cloud.from("products").upsert(local.map(cloudRow));
-  if (error) {
-    toast("ย้ายข้อมูลไม่สำเร็จ: " + error.message);
-    return;
+  for (const product of local) {
+    const { error } = await cloud.rpc("save_shop_product", {
+      p_product: cloudRow(product),
+      p_expected_revision: null,
+      p_request_id: newWalletRequestId(),
+    });
+    if (error && error.code !== "23505") {
+      toast("ย้ายข้อมูลบางส่วนไม่สำเร็จ กรุณารีเฟรชและตรวจรายการก่อนลองใหม่");
+      return;
+    }
   }
   document.getElementById("importLocalBtn").style.display = "none";
   await loadCloudProducts();
@@ -375,6 +417,10 @@ document.addEventListener("click", (e) => {
     document.getElementById("menuPanel").classList.remove("open");
 });
 function showView(v) {
+  if (v !== "scan") {
+    stopCamera();
+    dismissResult();
+  }
   if (
     (v === "manage" || v === "debts" || v === "history" || v === "wallet") &&
     !canManage()
@@ -407,7 +453,10 @@ function showView(v) {
     document.getElementById(id).classList.toggle("active", on);
   document.getElementById("menuPanel").classList.remove("open");
   if (v === "manage") renderAdmin();
-  if (v === "staff") renderStaff();
+  if (v === "staff") {
+    renderStaff();
+    renderTerminals();
+  }
   if (v === "debts") loadDebts();
   if (v === "history") loadHistory();
   if (v === "wallet") loadWalletDirectory();
@@ -426,6 +475,7 @@ function safe(s) {
   );
 }
 function selectSearchProduct(id) {
+  if (!correctingImage) pendingEmbedding = null;
   selectedSearchProductId = Number(id);
   renderProducts();
 }
@@ -470,13 +520,16 @@ function renderAdmin(query) {
     (q ? "<small>ไม่พบสินค้าที่ค้นหา</small>" : "<small>ยังไม่มีสินค้า</small>");
 }
 async function renderStaff() {
+  const authVersion = accountVersion;
   if (!cloud || cloudRole !== "owner") return;
   let { data, error } = await cloud.rpc("list_shop_members");
   let box = document.getElementById("staffList");
   if (error) {
+    if (authVersion !== accountVersion || cloudRole !== "owner") return;
     box.innerHTML = "<small>โหลดรายชื่อผู้ช่วยไม่ได้ · ตรวจสอบการตั้งค่าฐานข้อมูล</small>";
     return;
   }
+  if (authVersion !== accountVersion || cloudRole !== "owner") return;
   box.innerHTML =
     (data || [])
       .filter((m) => m.role === "staff")
@@ -618,10 +671,11 @@ async function addProduct() {
   const version = photoDraftVersion;
   const wasEditing = editingProductId !== null;
   const existing = products.find((product) => product.id === editingProductId);
+  productDraftId ||= Date.now();
   const images = productPhotoItems.map((item) => item.data);
   const product = {
     ...existing,
-    id: editingProductId ?? Date.now(),
+    id: editingProductId ?? productDraftId,
     name,
     price,
     detail: document.getElementById("detail").value.trim(),
@@ -632,11 +686,15 @@ async function addProduct() {
   const button = document.getElementById("saveProductBtn");
   button.disabled = true;
   try {
-    const { data, error } = await cloud
-      .from("products")
-      .upsert(cloudRow(product))
-      .select()
-      .single();
+    const payload = cloudRow(product);
+    const signature = JSON.stringify(payload);
+    if (!productSaveRequest || productSaveRequest.signature !== signature)
+      productSaveRequest = { signature, id: newWalletRequestId() };
+    const { data, error } = await cloud.rpc("save_shop_product", {
+      p_product: payload,
+      p_expected_revision: wasEditing ? editingRevision : null,
+      p_request_id: productSaveRequest.id,
+    });
     if (error || !data) throw error || new Error("ไม่ได้รับการยืนยันจากฐานข้อมูล");
     const saved = localProduct(data);
     const position = products.findIndex((item) => item.id === saved.id);
@@ -651,7 +709,12 @@ async function addProduct() {
     toast(wasEditing ? "ฐานข้อมูลบันทึกการแก้ไขแล้ว" : "ฐานข้อมูลบันทึกสินค้าแล้ว");
   } catch (error) {
     console.error(error);
-    toast("บันทึกสินค้าไม่สำเร็จ ตรวจอินเทอร์เน็ตแล้วลองอีกครั้ง");
+    toast(
+      error?.message?.includes("product changed") ||
+        error?.message?.includes("product not found")
+        ? "สินค้านี้ถูกแก้หรือลบจากอีกเครื่อง กรุณาเปิดแก้ไขใหม่"
+        : "บันทึกสินค้าไม่สำเร็จ เก็บแบบร่างไว้แล้ว กรุณาลองอีกครั้ง",
+    );
   } finally {
     savingProduct = false;
     button.disabled = photosPending > 0;
@@ -663,6 +726,8 @@ function editProduct(id) {
   if (!p) return;
   photoDraftVersion++;
   editingProductId = id;
+  editingRevision = p.revision || 1;
+  productSaveRequest = null;
   document.getElementById("name").value = p.name;
   document.getElementById("price").value = p.price;
   document.getElementById("detail").value = p.detail || "";
@@ -681,6 +746,9 @@ function cancelEdit(force = false) {
   if (savingProduct && !force) return;
   photoDraftVersion++;
   editingProductId = null;
+  productDraftId = null;
+  productSaveRequest = null;
+  editingRevision = null;
   document.getElementById("name").value = "";
   document.getElementById("price").value = "";
   document.getElementById("detail").value = "";
@@ -698,9 +766,14 @@ async function removeProduct(id) {
     toast("ต้องเข้าสู่ระบบด้วยบัญชีร้านก่อน");
     return;
   }
-  let { error } = await cloud.from("products").delete().eq("id", Number(id));
+  const product = products.find((p) => Number(p.id) === Number(id));
+  if (!product) return;
+  let { error } = await cloud.rpc("delete_shop_product", {
+    p_id: Number(id),
+    p_expected_revision: product.revision || 1,
+  });
   if (error) {
-    toast("ลบสินค้าไม่สำเร็จ · ตรวจสอบสิทธิ์และอินเทอร์เน็ต");
+    toast("ลบสินค้าไม่สำเร็จ อาจมีการแก้ไขจากอีกเครื่อง กรุณารีเฟรชและตรวจอีกครั้ง");
     return;
   }
   products = products.filter((p) => p.id !== id);
@@ -714,29 +787,19 @@ function showResult(id) {
   r.innerHTML = `${p.img ? `<img src="${p.img}">` : ""}<div class="result-info"><small>ตรวจสอบสินค้าที่พบ</small><div><strong>${safe(p.name)}</strong></div><div class="price">฿${Number(p.price).toLocaleString()}</div><small>${safe(p.detail || "")}</small><div class="result-actions"><button class="primary" onclick="event.stopPropagation();confirmProduct(${p.id})">ยืนยันสินค้า</button><button class="ghost" onclick="event.stopPropagation();continueCorrection()">เลือกสินค้าที่ถูกต้องแทน</button></div></div>`;
   r.scrollIntoView({ behavior: "smooth", block: "nearest" });
 }
-async function confirmProduct(id) {
-  if (checkoutBusy || walletPayBusy) return;
-  let p = products.find((x) => x.id === id);
+function confirmProduct(id) {
+  if (
+    checkoutBusy ||
+    walletPayBusy ||
+    (selectedSearchProductId === null &&
+      !document.getElementById("result").innerHTML)
+  )
+    return;
+  const p = products.find((x) => x.id === id);
   if (!p) return;
-  let learned = !!pendingEmbedding,
-    shared = false;
-  if (learned) {
-    let vector = packVector(pendingEmbedding);
-    p.learned = p.learned || [];
-    p.learned.push(vector);
-    if (p.learned.length > 16) p.learned = p.learned.slice(-16);
-    persistProducts();
-    if (cloud) {
-      let { error } = await cloud
-        .from("product_learning")
-        .insert({ product_id: Number(p.id), embedding: vector });
-      if (!error || error.code === "23505") {
-        addSharedLearning({ product_id: p.id, embedding: vector });
-        shared = true;
-      }
-    }
-    pendingEmbedding = null;
-  }
+  const embedding = pendingEmbedding;
+  selectedSearchProductId = null;
+  dismissResult();
   cart.push({
     id: p.id,
     name: p.name,
@@ -744,18 +807,56 @@ async function confirmProduct(id) {
     price: Number(p.price),
     img: p.img,
   });
-  renderCart();
-  dismissResult();
-  toast(
-    learned
-      ? shared
-        ? "ยืนยันแล้ว · ตัวอย่างนี้ซิงค์ให้ทุกเครื่อง"
-        : "ยืนยันแล้ว · บันทึกตัวอย่างไว้ในเครื่องนี้"
-      : "ยืนยันสินค้าและเพิ่มในรายการแล้ว",
-  );
+  renderProducts();
+  toast("ยืนยันสินค้าและเพิ่มในรายการแล้ว");
+  if (embedding) saveConfirmedLearning(p, embedding);
+}
+async function saveConfirmedLearning(p, embedding) {
+  const vector = packVector(embedding);
+  p.learned = [...(p.learned || []), vector].slice(-16);
+  persistProducts();
+  if (!canManage() && !localStorage.getItem("shop-device-token")) return;
+  const queue = readStored(localStorage, "shop-learning-queue", []);
+  if (!queue.some((row) => row.product_id === p.id && row.embedding === vector))
+    queue.push({ product_id: p.id, embedding: vector });
+  try {
+    localStorage.setItem(
+      "shop-learning-queue",
+      JSON.stringify(queue.slice(-100)),
+    );
+  } catch {}
+  await flushLearning();
+}
+async function flushLearning() {
+  if (learningSyncBusy || !cloud || navigator.onLine === false) return;
+  learningSyncBusy = true;
+  try {
+    for (const row of readStored(localStorage, "shop-learning-queue", [])) {
+      const { error } = await cloud.rpc("record_shop_learning", {
+        p_product_id: row.product_id,
+        p_embedding: row.embedding,
+        p_device_token: localStorage.getItem("shop-device-token"),
+      });
+      if (error) break;
+      addSharedLearning(row);
+      const queue = readStored(localStorage, "shop-learning-queue", []).filter(
+        (item) =>
+          item.product_id !== row.product_id ||
+          item.embedding !== row.embedding,
+      );
+      localStorage.setItem("shop-learning-queue", JSON.stringify(queue));
+    }
+  } catch (error) {
+    console.warn("Learning sync deferred", error);
+  } finally {
+    learningSyncBusy = false;
+  }
 }
 function continueCorrection() {
+  const embedding = pendingEmbedding;
   dismissResult();
+  pendingEmbedding = embedding;
+  correctingImage = Boolean(embedding);
   let q = document.getElementById("search");
   q.focus();
   toast(
@@ -765,11 +866,21 @@ function continueCorrection() {
   );
 }
 function dismissResult() {
+  pendingEmbedding = null;
+  correctingImage = false;
   let r = document.getElementById("result");
   r.style.display = "none";
   r.innerHTML = "";
 }
 function renderCart() {
+  try {
+    sessionStorage.setItem(
+      "shop-cart",
+      JSON.stringify(cart.map(({ img, ...item }) => item)),
+    );
+  } catch (error) {
+    console.warn("Cart draft storage unavailable", error);
+  }
   let box = document.getElementById("cartItems");
   if (!box) return;
   const summary = core.cart(cart);
@@ -866,7 +977,7 @@ async function completeCashSale(method = "cash", expectedSnapshot = null) {
   }
   checkoutBusy = true;
   try {
-    const { data, error } = await cloud.rpc("record_shop_sale", {
+    const { data, error } = await reliableRpc("record_shop_sale", {
       p_request_id: checkoutAttempt.requestId,
       p_method: method,
       p_items: walletSaleItems(),
@@ -986,7 +1097,7 @@ async function saveCreditSale(confirmedQr = false) {
   const button = document.getElementById("saveCreditBtn");
   button.disabled = true;
   try {
-    const { error } = await cloud.rpc("record_credit_sale", {
+    const { error } = await reliableRpc("record_credit_sale", {
       ...payload,
       p_request_id: creditAttempt.id,
     });
@@ -1023,6 +1134,7 @@ function filterDebtCustomers(value) {
       q && groups.length > 0 && visible === 0 ? "block" : "none";
 }
 async function loadDebts() {
+  const authVersion = accountVersion;
   if (!canManage()) {
     toast("เข้าสู่ระบบเพื่อดูรายการค้าง");
     return;
@@ -1047,6 +1159,7 @@ async function loadDebts() {
   } catch (failure) {
     error = failure;
   }
+  if (authVersion !== accountVersion || !canManage()) return;
   if (error) {
     box.innerHTML =
       '<div class="sub">โหลดรายการไม่ได้ · อาจยังไม่ได้ติดตั้งส่วนขายเชื่อในฐานข้อมูล</div>';
@@ -1122,14 +1235,22 @@ function historyDateRange(fromValue, toValue, now = new Date()) {
   };
 }
 function resetHistoryDate() {
+  document.getElementById("historyUndated").checked = false;
   document.getElementById("historyFromDate").value = "";
   document.getElementById("historyToDate").value = "";
   return loadHistory();
 }
 async function loadHistory() {
   if (!canManage()) return;
-  const fromDate = document.getElementById("historyFromDate").value;
-  const toDate = document.getElementById("historyToDate").value;
+  const showingUndated = document.getElementById("historyUndated").checked;
+  document.getElementById("historyFromDate").disabled = showingUndated;
+  document.getElementById("historyToDate").disabled = showingUndated;
+  const fromDate = showingUndated
+    ? ""
+    : document.getElementById("historyFromDate").value;
+  const toDate = showingUndated
+    ? ""
+    : document.getElementById("historyToDate").value;
   const hasDate = Boolean(fromDate || toDate);
   document.getElementById("historyReset").hidden = !hasDate;
   let range;
@@ -1170,7 +1291,29 @@ async function loadHistory() {
   document.getElementById("historyMore").hidden = true;
   document.getElementById("historyMore").disabled = false;
   document.getElementById("historyList").textContent = "กำลังโหลดประวัติ…";
+  const undated = document.getElementById("historyUndated").checked;
+  document.getElementById("historyTotals").textContent = "";
+  if (undated)
+    document.getElementById("historyRangeLabel").textContent =
+      "ประวัติเดิมที่ไม่ทราบวันรับเงินจริง";
+  const version = historyVersion;
   await loadMoreHistory();
+  if (!undated && version === historyVersion) {
+    const { data, error } = await cloud.rpc("shop_period_totals", {
+      p_from_time: range.from,
+      p_to_time: range.to,
+    });
+    if (!error && version === historyVersion && canManage())
+      document.getElementById("historyTotals").textContent =
+        "ยอดขาย " +
+        walletMoney(data.sales) +
+        " · รับเงินสด " +
+        walletMoney(data.cash) +
+        " · รับ QR " +
+        walletMoney(data.qr) +
+        " · ใช้เครดิต " +
+        walletMoney(data.wallet);
+  }
 }
 
 function promptPayPayload(amount) {
@@ -1278,6 +1421,7 @@ async function showDebtQr(ids, balance, groupIndex, mode) {
 function closePaymentQr() {
   document.getElementById("paymentQrModal").style.display = "none";
   window.pendingQrPayment = null;
+  document.getElementById("qrReference").value = "";
 }
 async function handleQrConfirmation() {
   let p = window.pendingQrPayment;
@@ -1287,7 +1431,7 @@ async function handleQrConfirmation() {
       toast("เข้าสู่ระบบในฐานะเจ้าของร้านหรือผู้ช่วยก่อน");
       return;
     }
-    let { data, error } = await cloud.rpc("top_up_customer_wallet", {
+    let { data, error } = await reliableRpc("top_up_customer_wallet", {
       p_customer_name: p.customerName,
       p_amount: p.amount,
       p_payment_method: "qr",
@@ -1370,6 +1514,7 @@ function walletSaleItems() {
     }));
 }
 async function loadWalletDirectory(query) {
+  const authVersion = accountVersion;
   if (!canManage()) return;
   let q = String(
       query ?? document.getElementById("walletDirectorySearch")?.value ?? "",
@@ -1385,6 +1530,7 @@ async function loadWalletDirectory(query) {
       '<div class="sub">โหลดบัญชีเครดิตไม่ได้ · ตรวจสอบว่ารันไฟล์ SQL เครดิตแล้ว</div>';
     return;
   }
+  if (authVersion !== accountVersion || !canManage()) return;
   walletDirectoryData = data || [];
   box.replaceChildren();
   if (!walletDirectoryData.length) {
@@ -1467,7 +1613,7 @@ async function topUpWalletCash() {
   buttons.forEach((button) => (button.disabled = true));
   try {
     walletTopupRequestId = walletTopupRequestId || newWalletRequestId();
-    let { data, error } = await cloud.rpc("top_up_customer_wallet", {
+    let { data, error } = await reliableRpc("top_up_customer_wallet", {
       p_customer_name: name,
       p_amount: amount,
       p_payment_method: "cash",
@@ -1688,7 +1834,7 @@ async function completeWalletSale(sale, remainingMethod) {
   if (cashButton) cashButton.disabled = true;
   if (qrButton) qrButton.disabled = true;
   try {
-    let { data, error } = await cloud.rpc("complete_customer_wallet_sale", {
+    let { data, error } = await reliableRpc("complete_customer_wallet_sale", {
       p_customer_name: sale.customer_name,
       p_total_amount: sale.total,
       p_wallet_amount: sale.walletAmount,
@@ -1756,6 +1902,11 @@ async function startCamera() {
       video: { facingMode: { ideal: "environment" } },
       audio: false,
     });
+    stream
+      .getTracks()
+      .forEach((track) =>
+        track.addEventListener("ended", stopCamera, { once: true }),
+      );
     document.getElementById("cameraViewport").style.display = "grid";
     let v = document.getElementById("video");
     v.srcObject = stream;
@@ -1774,6 +1925,9 @@ async function startCamera() {
   }
 }
 function stopCamera() {
+  imageSearchVersion++;
+  pendingEmbedding = null;
+  correctingImage = false;
   if (stream) stream.getTracks().forEach((t) => t.stop());
   stream = null;
   document.getElementById("video").style.display = "none";
@@ -1911,6 +2065,8 @@ function scoreImageCandidates(query, candidates, catalog = products) {
 async function processImage(input) {
   if (imageSearchBusy) return;
   imageSearchBusy = true;
+  dismissResult();
+  const searchVersion = ++imageSearchVersion;
   const catalog = products.map((product) => ({
     ...product,
     images: [...(product.images || [])],
@@ -1921,19 +2077,22 @@ async function processImage(input) {
     status.textContent = "กำลังค้นหาสินค้า…";
     let query = await imageEmbedding(input),
       candidates = [];
-    pendingEmbedding = query;
     for (let p of catalog) {
       let refs = p.images?.length ? p.images : p.img ? [p.img] : [];
       if (!refs.length) continue;
       for (let i = 0; i < refs.length; i++) {
-        const key = await imageReferenceKey(refs[i]);
-        let vector = embeddingCache.get(key) || (await readEmbedding(key));
-        if (!vector) {
-          vector = await imageEmbedding(refs[i]);
-          await writeEmbedding(key, vector);
+        try {
+          const key = await imageReferenceKey(refs[i]);
+          let vector = embeddingCache.get(key) || (await readEmbedding(key));
+          if (!vector) {
+            vector = await imageEmbedding(refs[i]);
+            await writeEmbedding(key, vector);
+          }
+          embeddingCache.set(key, vector);
+          candidates.push({ product: p, productId: Number(p.id), vector });
+        } catch (error) {
+          console.warn("Skipping unreadable product image", p.id);
         }
-        embeddingCache.set(key, vector);
-        candidates.push({ product: p, productId: Number(p.id), vector });
       }
       let samples = [
         ...(p.learned || []),
@@ -1970,9 +2129,12 @@ async function processImage(input) {
       dismissResult();
       return;
     }
+    if (searchVersion !== imageSearchVersion) return;
+    pendingEmbedding = query;
     showCandidates(scored);
     status.textContent = "พบสินค้าที่ใกล้เคียง กรุณาตรวจสอบและยืนยัน";
   } catch (e) {
+    pendingEmbedding = null;
     console.error(e);
     document.getElementById("aiStatus").textContent = "";
     toast("วิเคราะห์ภาพไม่สำเร็จ ตรวจอินเทอร์เน็ตแล้วลองใหม่");
@@ -1980,7 +2142,7 @@ async function processImage(input) {
     imageSearchBusy = false;
   }
 }
-function exportData() {
+function exportProductsOnly() {
   let a = document.createElement("a");
   a.href = URL.createObjectURL(
     new Blob([JSON.stringify(products, null, 2)], {
@@ -1991,9 +2153,358 @@ function exportData() {
   a.click();
   URL.revokeObjectURL(a.href);
 }
+
+let learningSyncBusy = false;
+let accountVersion = 0,
+  lastProductSync = 0,
+  refreshBusy = false;
+let correctingImage = false,
+  imageSearchVersion = 0,
+  debtRows = [];
+let paymentSending = false;
+
+function pairShopTerminal() {
+  const token = window.prompt(
+    "กรอกรหัสเครื่องขายที่เจ้าของร้านส่งให้ เครื่องนี้จะรับเงินสดและ QR ได้โดยไม่ต้องเข้าสู่ระบบ",
+  );
+  if (!token || !/^[a-f0-9]{64}$/.test(token.trim())) return;
+  localStorage.setItem("shop-device-token", token.trim());
+  toast("เก็บรหัสเครื่องขายแล้ว ระบบจะตรวจสิทธิ์เมื่อบันทึกรายการ");
+}
+async function createShopTerminal() {
+  if (cloudRole !== "owner") return;
+  const name = document.getElementById("terminalName").value.trim();
+  if (!name) return toast("กรอกชื่อเครื่อง เช่น มือถือพนักงาน");
+  const { data, error } = await cloud.rpc("create_shop_terminal", {
+    p_name: name,
+  });
+  if (error) return toast("สร้างรหัสเครื่องขายไม่สำเร็จ");
+  document.getElementById("terminalCode").value = data.token;
+  document.getElementById("terminalCodeBox").hidden = false;
+  await renderTerminals();
+}
+async function renderTerminals() {
+  document.getElementById("terminalManager").hidden = cloudRole !== "owner";
+  if (cloudRole !== "owner") return;
+  const version = accountVersion;
+  const { data, error } = await cloud.rpc("list_shop_terminals");
+  if (error || version !== accountVersion || cloudRole !== "owner") return;
+  const box = document.getElementById("terminalList");
+  box.replaceChildren();
+  for (const terminal of data || []) {
+    const row = document.createElement("div");
+    row.className = "row";
+    const label = document.createElement("span");
+    label.textContent =
+      terminal.name + (terminal.active ? " · ใช้งานได้" : " · ระงับแล้ว");
+    row.append(label);
+    if (terminal.active) {
+      const button = document.createElement("button");
+      button.className = "ghost";
+      button.textContent = "ระงับเครื่อง";
+      button.onclick = async () => {
+        if (!window.confirm("ระงับสิทธิ์เครื่อง " + terminal.name + " หรือไม่?"))
+          return;
+        const { error } = await cloud.rpc("disable_shop_terminal", {
+          p_id: terminal.id,
+        });
+        if (error) toast("ระงับเครื่องไม่สำเร็จ");
+        else renderTerminals();
+      };
+      row.append(button);
+    }
+    box.append(row);
+  }
+}
+
+function readStored(storage, key, fallback) {
+  try {
+    return JSON.parse(storage.getItem(key) || "null") ?? fallback;
+  } catch {
+    return fallback;
+  }
+}
+function clearPendingTransaction(requestId) {
+  if (getPendingTransaction()?.args.p_request_id === requestId)
+    localStorage.removeItem("shop-pending-transaction");
+}
+async function shopFetch(input, options = {}) {
+  const controller = new AbortController();
+  const abort = () => controller.abort();
+  if (options.signal?.aborted) abort();
+  options.signal?.addEventListener("abort", abort, { once: true });
+  const timer = setTimeout(abort, 25000);
+  try {
+    return await fetch(input, { ...options, signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+    options.signal?.removeEventListener("abort", abort);
+  }
+}
+function getPendingTransaction() {
+  const p = readStored(localStorage, "shop-pending-transaction", null);
+  return p?.operation && p.args?.p_request_id ? p : null;
+}
+function renderRecovery() {
+  const panel = document.getElementById("paymentRecovery");
+  const pending = getPendingTransaction();
+  panel.hidden = !pending;
+  document.getElementById("reviewPendingBtn").hidden = cloudRole !== "owner";
+  if (pending)
+    document.getElementById("paymentRecoveryText").textContent =
+      "มีรายการรับเงินรอตรวจสอบจาก " +
+      new Date(pending.createdAt).toLocaleString("th-TH") +
+      " กรุณาตรวจสอบรายการเดิมก่อนรับเงินรายการถัดไป";
+}
+function transactionSignature(operation, args) {
+  const copy = { ...args };
+  delete copy.p_request_id;
+  return JSON.stringify([operation, copy]);
+}
+function transactionUsesQr(operation, args) {
+  return (
+    (args.p_method === "qr" && operation !== "record_credit_sale") ||
+    (operation === "record_credit_sale" &&
+      args.p_paid > 0 &&
+      args.p_method === "qr") ||
+    args.p_payment_method === "qr" ||
+    (args.p_remaining_method === "qr" &&
+      args.p_total_amount > args.p_wallet_amount)
+  );
+}
+async function reliableRpc(operation, args) {
+  if (navigator.locks)
+    return navigator.locks.request(
+      "shop-payment",
+      { ifAvailable: true },
+      (lock) =>
+        lock
+          ? sendReliableRpc(operation, args)
+          : { error: { message: "pending transaction in another tab" } },
+    );
+  return sendReliableRpc(operation, args);
+}
+async function sendReliableRpc(operation, args) {
+  if (paymentSending) return { error: { message: "pending transaction" } };
+  paymentSending = true;
+  try {
+    let pending = getPendingTransaction();
+    const signature = transactionSignature(operation, args);
+    if (pending && pending.signature !== signature)
+      return { error: { message: "pending transaction" } };
+    const reference = transactionUsesQr(operation, args)
+      ? pending?.reference ||
+        document.getElementById("qrReference").value.trim()
+      : "";
+    if (!pending) {
+      pending = {
+        operation,
+        args: structuredClone(args),
+        signature,
+        reference,
+        createdAt: new Date().toISOString(),
+        ownerId: cloudUser?.id || null,
+        cart: cart.map(({ img, ...item }) => item),
+      };
+      try {
+        localStorage.setItem(
+          "shop-pending-transaction",
+          JSON.stringify(pending),
+        );
+        if (!getPendingTransaction()) throw new Error("Storage failed");
+      } catch {
+        return {
+          error: {
+            message: "เครื่องนี้เก็บรายการรอตรวจสอบไม่ได้ กรุณาเปิดพื้นที่จัดเก็บแล้วลองใหม่",
+          },
+        };
+      }
+    }
+    renderRecovery();
+    const response = await cloud.rpc("submit_shop_transaction", {
+      p_operation: pending.operation,
+      p_parameters: pending.args,
+      p_reference: pending.reference || null,
+      p_device_token: localStorage.getItem("shop-device-token"),
+    });
+    if (!response.error) clearPendingTransaction(pending.args.p_request_id);
+    else if (
+      response.error.code?.startsWith("22") ||
+      response.error.code === "P0001"
+    ) {
+      if (!pending.reference)
+        clearPendingTransaction(pending.args.p_request_id);
+    }
+    return response;
+  } catch (error) {
+    return { error };
+  } finally {
+    paymentSending = false;
+    renderRecovery();
+  }
+}
+async function recoverPendingPayment() {
+  if (paymentSending || !cloud) return;
+  const pending = getPendingTransaction();
+  if (!pending) return;
+  try {
+    const status = await cloud.rpc("shop_transaction_status", {
+      p_request_id: pending.args.p_request_id,
+    });
+    if (status.error) throw status.error;
+    if (!status.data?.recorded) {
+      const result = await reliableRpc(pending.operation, pending.args);
+      if (result.error) throw result.error;
+    } else clearPendingTransaction(pending.args.p_request_id);
+    if (
+      [
+        "record_shop_sale",
+        "record_credit_sale",
+        "complete_customer_wallet_sale",
+      ].includes(pending.operation)
+    ) {
+      if (
+        JSON.stringify(cart.map(({ img, ...item }) => item)) ===
+        JSON.stringify(pending.cart)
+      )
+        cart = [];
+      renderCart();
+    }
+    if (pending.operation === "top_up_customer_wallet")
+      document.getElementById("walletTopupAmount").value = "";
+    renderRecovery();
+    toast("ตรวจสอบแล้ว ฐานข้อมูลบันทึกรายการเดิมสำเร็จ");
+  } catch (error) {
+    toast(paymentError(error));
+  }
+}
+async function reviewPendingPayment() {
+  if (cloudRole !== "owner" || paymentSending) return;
+  const pending = getPendingTransaction();
+  if (!pending) return;
+  const status = await cloud.rpc("shop_transaction_status", {
+    p_request_id: pending.args.p_request_id,
+  });
+  if (status.error) return toast("ตรวจสถานะไม่สำเร็จ กรุณาลองอีกครั้ง");
+  if (status.data?.recorded) return recoverPendingPayment();
+  const reason = window.prompt(
+    "ตรวจประวัติและยอดเงินในธนาคารก่อน แล้วระบุผลการตรวจสอบหรือการคืนเงินเพื่อปิดรายการนี้",
+  );
+  if (!reason || reason.trim().length < 5) return;
+  const { error } = await cloud.rpc("review_shop_transaction", {
+    p_request_id: pending.args.p_request_id,
+    p_reason: reason,
+    p_attempt: pending,
+  });
+  if (error) return toast("บันทึกผลตรวจสอบไม่สำเร็จ กรุณาลองอีกครั้ง");
+  clearPendingTransaction(pending.args.p_request_id);
+  renderRecovery();
+  toast("เก็บผลตรวจสอบไว้ในฐานข้อมูลแล้ว");
+}
+function clearPrivateViews() {
+  historyVersion++;
+  historyRows = [];
+  historyCursor = null;
+  historyRange = null;
+  debtRows = [];
+  selectedWalletForPayment = null;
+  for (const id of [
+    "creditName",
+    "creditDue",
+    "creditPaid",
+    "walletTopupName",
+    "walletTopupAmount",
+    "walletPayName",
+    "qrReference",
+  ])
+    if (document.getElementById(id)) document.getElementById(id).value = "";
+  for (const id of [
+    "creditSummary",
+    "walletPaySummary",
+    "walletPayBalance",
+    "customerNameSuggestions",
+    "walletTopupSuggestions",
+  ])
+    document.getElementById(id)?.replaceChildren();
+  for (const id of [
+    "historyList",
+    "historyTotals",
+    "debtList",
+    "walletDirectory",
+    "walletPaySuggestions",
+    "staffList",
+    "terminalList",
+  ]) {
+    document.getElementById(id)?.replaceChildren();
+  }
+  for (const id of ["walletPayModal", "paymentQrModal", "creditModal"]) {
+    if (document.getElementById(id))
+      document.getElementById(id).style.display = "none";
+  }
+  document.getElementById("terminalCode").value = "";
+  document.getElementById("terminalCodeBox").hidden = true;
+  showView("scan");
+}
+async function refreshShop() {
+  if (refreshBusy || !cloud || navigator.onLine === false) return;
+  refreshBusy = true;
+  try {
+    await loadCloudProducts();
+    await flushLearning();
+  } catch {
+    syncStatus("เชื่อมต่อขาดช่วง · ข้อมูลราคาอาจยังไม่ล่าสุด");
+  } finally {
+    refreshBusy = false;
+  }
+}
+function downloadJson(value, name) {
+  const a = document.createElement("a");
+  const url = URL.createObjectURL(
+    new Blob([JSON.stringify(value)], { type: "application/json" }),
+  );
+  a.href = url;
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+async function exportData() {
+  if (cloudRole !== "owner")
+    return toast("ให้เจ้าของร้านเข้าสู่ระบบเพื่อสำรองข้อมูลทั้งหมด");
+  const button = document.getElementById("shopBackupBtn");
+  button.disabled = true;
+  try {
+    const { data, error } = await cloud.rpc("export_shop_backup");
+    if (error || data?.format !== "village-shop-backup")
+      throw error || new Error("Invalid backup");
+    downloadJson(
+      data,
+      "shop-backup-" + new Date().toISOString().slice(0, 10) + ".json",
+    );
+    localStorage.setItem("shop-last-backup", new Date().toISOString());
+    toast("สร้างไฟล์สำรองสินค้า บิล ยอดค้าง เครดิต และประวัติแล้ว");
+  } catch {
+    toast("สำรองข้อมูลไม่สำเร็จ กรุณาลองอีกครั้ง");
+  } finally {
+    button.disabled = false;
+  }
+}
+window.addEventListener("online", refreshShop);
+window.addEventListener("offline", () =>
+  syncStatus("ออฟไลน์ · ราคาที่แสดงเป็นข้อมูลที่เก็บไว้ กรุณาเชื่อมต่อก่อนรับเงิน"),
+);
+window.addEventListener("storage", (event) => {
+  if (event.key === "shop-pending-transaction") renderRecovery();
+});
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) stopCamera();
+  else if (Date.now() - lastProductSync > 30000) refreshShop();
+});
+window.addEventListener("pagehide", stopCamera);
+
 renderProducts();
 renderAdmin();
 renderCart();
+renderRecovery();
 startCloud();
 
 async function submitDebtPayment(ids, amount, method) {
@@ -2016,7 +2527,7 @@ async function submitDebtPayment(ids, amount, method) {
     .querySelectorAll("#debtList button")
     .forEach((button) => (button.disabled = true));
   try {
-    const { error } = await cloud.rpc("receive_credit_payment", {
+    const { error } = await reliableRpc("receive_credit_payment", {
       p_sale_ids: ids,
       p_amount: amount,
       p_method: method,
@@ -2044,12 +2555,20 @@ async function submitDebtPayment(ids, amount, method) {
 async function removeCreditItem(id, index) {
   if (!window.confirm("ยืนยันลบรายการที่เลือกหรือไม่?")) return;
   if (!canManage()) return;
-  const { error } = await cloud.rpc("remove_credit_sale_item", {
-    target_sale_id: id,
-    target_item_index: index,
+  const sale = debtRows.find((row) => String(row.id) === String(id));
+  if (!sale || debtPaymentBusy) return;
+  const { error } = await cloud.rpc("remove_credit_item_checked", {
+    p_sale_id: id,
+    p_index: index,
+    p_expected_items: sale.items,
   });
   if (error) {
-    toast("ลบไม่ได้ ยอดใหม่ต้องไม่น้อยกว่ายอดที่จ่ายแล้ว และต้องเหลือสินค้าในบิล");
+    toast(
+      error.message?.includes("changed")
+        ? "บิลถูกแก้จากอีกเครื่อง โหลดรายการใหม่แล้ว กรุณาตรวจอีกครั้ง"
+        : "ลบไม่ได้ ยอดใหม่ต้องไม่น้อยกว่ายอดที่จ่ายแล้ว และต้องเหลือสินค้าในบิล",
+    );
+    await loadDebts();
     return;
   }
   await loadDebts();
@@ -2065,6 +2584,13 @@ function validMoney(amount) {
   );
 }
 function paymentError(error) {
+  if (error?.message?.includes("approved terminal"))
+    return "เครื่องนี้ยังไม่ได้เชื่อมเครื่องขาย ให้เจ้าของร้านสร้างรหัสในเมนูจัดการบุคลากร แล้วใช้เมนูเชื่อมเครื่องขาย";
+  if (error?.message?.includes("เก็บรายการ")) return error.message;
+  if (error?.message?.includes("reference already used"))
+    return "เลขอ้างอิงนี้ใช้รับชำระบิลอื่นแล้ว กรุณาตรวจรายการเงินเข้า";
+  if (error?.message?.includes("pending transaction"))
+    return "มีรายการรอตรวจสอบ กรุณาใช้ปุ่มตรวจสอบรายการด้านบนก่อน";
   const message = String(error?.message || error || "");
   if (
     message.includes("product price changed") ||
@@ -2086,13 +2612,22 @@ async function loadMoreHistory() {
   const version = historyVersion;
   historyBusy = true;
   try {
-    const { data, error } = await cloud.rpc("list_payment_history_range", {
-      p_from_time: historyRange.from,
-      p_to_time: historyRange.to,
-      p_before_time: historyCursor?.sort_time || null,
-      p_before_key: historyCursor?.event_key || null,
-      p_limit: 50,
-    });
+    const undated = document.getElementById("historyUndated").checked;
+    const { data, error } = await cloud.rpc(
+      undated ? "list_undated_history" : "list_payment_history_range",
+      undated
+        ? {
+            p_before_key: historyCursor?.event_key || null,
+            p_limit: 50,
+          }
+        : {
+            p_from_time: historyRange.from,
+            p_to_time: historyRange.to,
+            p_before_time: historyCursor?.sort_time || null,
+            p_before_key: historyCursor?.event_key || null,
+            p_limit: 50,
+          },
+    );
     if (error) throw error;
     if (version !== historyVersion) return;
     const rows = data || [];
@@ -2192,6 +2727,13 @@ async function openAmountQr(amount, pending) {
 }
 
 async function confirmQrPayment() {
+  if (
+    document.getElementById("qrReference").value.trim().replace(/\s+/g, "")
+      .length < 6
+  ) {
+    toast("ตรวจเงินเข้าแล้วกรอกเลขอ้างอิงจากรายการธนาคารก่อนยืนยัน");
+    return;
+  }
   if (qrConfirmBusy || walletTopupBusy) return;
   qrConfirmBusy = true;
   const button = document.getElementById("qrConfirmBtn");
