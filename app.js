@@ -1373,6 +1373,7 @@ async function showCartQr() {
         minimumFractionDigits: 2,
         maximumFractionDigits: 2,
       });
+    resetPaymentSlip();
     window.pendingQrPayment = {
       mode: "cart",
       amount,
@@ -1406,6 +1407,7 @@ async function showDebtQr(ids, balance, groupIndex, mode) {
         minimumFractionDigits: 2,
         maximumFractionDigits: 2,
       });
+    resetPaymentSlip();
     window.pendingQrPayment = {
       ids,
       balance: Number(balance),
@@ -1421,7 +1423,7 @@ async function showDebtQr(ids, balance, groupIndex, mode) {
 function closePaymentQr() {
   document.getElementById("paymentQrModal").style.display = "none";
   window.pendingQrPayment = null;
-  document.getElementById("qrReference").value = "";
+  resetPaymentSlip();
 }
 async function handleQrConfirmation() {
   let p = window.pendingQrPayment;
@@ -1666,6 +1668,7 @@ async function showWalletTopupQr() {
     document.getElementById("paymentQrAmount").textContent =
       "ยอดรับเงิน " + walletMoney(amount) + " · หักยอดค้างก่อนเติม";
     walletTopupRequestId = walletTopupRequestId || newWalletRequestId();
+    resetPaymentSlip();
     window.pendingQrPayment = {
       mode: "wallet-topup",
       customerName: name,
@@ -1810,6 +1813,7 @@ async function payWalletRemainderQr() {
       walletMoney(selectedWalletForPayment.remaining) +
       " · หักเครดิต " +
       walletMoney(selectedWalletForPayment.walletAmount);
+    resetPaymentSlip();
     window.pendingQrPayment = {
       mode: "wallet-sale",
       ...selectedWalletForPayment,
@@ -2154,6 +2158,188 @@ function exportProductsOnly() {
   URL.revokeObjectURL(a.href);
 }
 
+let paymentSlip = null,
+  slipPhotoBusy = false,
+  slipPhotoVersion = 0,
+  slipPreviewUrl = null;
+let slipDbPromise = null;
+async function slipStore(operation, key, value) {
+  if (!slipDbPromise)
+    slipDbPromise = new Promise((resolve, reject) => {
+      const request = indexedDB.open("shop-payment-proofs", 1);
+      request.onupgradeneeded = () => request.result.createObjectStore("slips");
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    }).catch((error) => {
+      slipDbPromise = null;
+      throw error;
+    });
+  const db = await slipDbPromise;
+  return new Promise((resolve, reject) => {
+    const transaction = db.transaction(
+      "slips",
+      operation === "get" ? "readonly" : "readwrite",
+    );
+    const store = transaction.objectStore("slips");
+    const request =
+      operation === "get"
+        ? store.get(key)
+        : operation === "put"
+          ? store.put(value, key)
+          : store.delete(key);
+    let result;
+    request.onsuccess = () => {
+      result = request.result;
+    };
+    transaction.oncomplete = () => resolve(result);
+    transaction.onerror = () => reject(transaction.error);
+    transaction.onabort = () =>
+      reject(transaction.error || new Error("Image storage failed"));
+  });
+}
+function resetPaymentSlip() {
+  slipPhotoVersion++;
+  paymentSlip = null;
+  slipPhotoBusy = false;
+  if (slipPreviewUrl) URL.revokeObjectURL(slipPreviewUrl);
+  slipPreviewUrl = null;
+  const preview = document.getElementById("qrSlipPreview");
+  preview.removeAttribute("src");
+  preview.hidden = true;
+  document.getElementById("qrSlipStatus").textContent =
+    "ถ่ายหรือเลือกรูปสลิป แล้วตรวจยอดเงินเข้าก่อนยืนยัน";
+  for (const id of ["qrSlipCamera", "qrSlipFile"])
+    document.getElementById(id).value = "";
+}
+async function selectPaymentSlip(input) {
+  const file = input.files?.[0];
+  input.value = "";
+  if (!file) return;
+  const version = ++slipPhotoVersion;
+  paymentSlip = null;
+  slipPhotoBusy = true;
+  if (slipPreviewUrl) URL.revokeObjectURL(slipPreviewUrl);
+  slipPreviewUrl = null;
+  document.getElementById("qrSlipPreview").hidden = true;
+  document.getElementById("qrSlipPreview").removeAttribute("src");
+  const status = document.getElementById("qrSlipStatus");
+  status.textContent = "กำลังเตรียมภาพสลิป…";
+  try {
+    if (
+      file.size > 20 * 1024 * 1024 ||
+      !/^image\/(jpeg|png|webp|heic|heif)$/.test(file.type)
+    )
+      throw new Error("invalid photo");
+    const url = URL.createObjectURL(file);
+    let image;
+    try {
+      image = await new Promise((resolve, reject) => {
+        const img = new Image(),
+          timer = setTimeout(() => reject(new Error("Image timeout")), 15000);
+        img.onload = () => {
+          clearTimeout(timer);
+          resolve(img);
+        };
+        img.onerror = () => {
+          clearTimeout(timer);
+          reject(new Error("Image unreadable"));
+        };
+        img.src = url;
+      });
+    } finally {
+      URL.revokeObjectURL(url);
+    }
+    const scale = Math.min(
+      1,
+      1600 / image.naturalWidth,
+      4096 / image.naturalHeight,
+    );
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
+    canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
+    canvas.getContext("2d").drawImage(image, 0, 0, canvas.width, canvas.height);
+    let blob;
+    for (const quality of [0.88, 0.76, 0.62]) {
+      blob = await new Promise((resolve) =>
+        canvas.toBlob(resolve, "image/jpeg", quality),
+      );
+      if (blob && blob.size <= 1048576) break;
+    }
+    if (!blob || blob.size > 1048576) throw new Error("Image too large");
+    const hash = await crypto.subtle.digest(
+      "SHA-256",
+      await blob.arrayBuffer(),
+    );
+    const digest = Array.from(new Uint8Array(hash), (byte) =>
+      byte.toString(16).padStart(2, "0"),
+    ).join("");
+    await slipStore("put", digest, blob);
+    if (version !== slipPhotoVersion) return;
+    paymentSlip = { digest };
+    if (slipPreviewUrl) URL.revokeObjectURL(slipPreviewUrl);
+    slipPreviewUrl = URL.createObjectURL(blob);
+    const preview = document.getElementById("qrSlipPreview");
+    preview.src = slipPreviewUrl;
+    preview.hidden = false;
+    status.textContent = "แนบสลิปแล้ว · ตรวจยอดเงินเข้าจริงก่อนยืนยัน";
+  } catch (error) {
+    if (version === slipPhotoVersion)
+      status.textContent = "เตรียมสลิปไม่ได้ กรุณาใช้รูป JPG, PNG หรือถ่ายใหม่";
+  } finally {
+    if (version === slipPhotoVersion) slipPhotoBusy = false;
+  }
+}
+async function uploadPendingSlip(pending) {
+  const prepared = await cloud.rpc("prepare_shop_slip", {
+    p_request_id: pending.args.p_request_id,
+    p_digest: pending.slip.digest,
+    p_device_token: localStorage.getItem("shop-device-token"),
+  });
+  if (prepared.error) throw prepared.error;
+  const plan = prepared.data;
+  if (!plan.uploaded) {
+    const image = await slipStore("get", pending.slip.digest);
+    if (!image) throw new Error("slip photo unavailable");
+    const uploaded = await cloud.storage
+      .from("shop-payment-slips")
+      .upload(plan.path, image, { contentType: "image/jpeg", upsert: false });
+    if (uploaded.error) {
+      // A lost upload response may leave the file saved already.
+      const recheck = await cloud.rpc("prepare_shop_slip", {
+        p_request_id: pending.args.p_request_id,
+        p_digest: pending.slip.digest,
+        p_device_token: localStorage.getItem("shop-device-token"),
+      });
+      if (recheck.error || !recheck.data?.uploaded) throw uploaded.error;
+    }
+  }
+  return plan.path;
+}
+async function openStoredSlip(eventKey) {
+  if (!canManage()) return;
+  const version = accountVersion;
+  const { data: path, error } = await cloud.rpc("get_shop_payment_slip", {
+    p_event_key: eventKey,
+  });
+  if (error) return toast("เปิดสลิปไม่สำเร็จ กรุณาลองอีกครั้ง");
+  if (!path) return toast("รายการเดิมนี้ยังไม่มีภาพสลิป");
+  const signed = await cloud.storage
+    .from("shop-payment-slips")
+    .createSignedUrl(path, 60);
+  if (signed.error) return toast("เปิดสลิปไม่สำเร็จ กรุณาลองอีกครั้ง");
+  if (version !== accountVersion || !canManage()) return;
+  document.getElementById("storedSlipImage").src = signed.data.signedUrl;
+  document.getElementById("storedSlipModal").style.display = "flex";
+}
+function closeStoredSlip() {
+  document.getElementById("storedSlipModal").style.display = "none";
+  document.getElementById("storedSlipImage").removeAttribute("src");
+}
+document.getElementById("historyList").addEventListener("click", (event) => {
+  const button = event.target.closest("button[data-slip-event]");
+  if (button) openStoredSlip(button.dataset.slipEvent);
+});
+
 let learningSyncBusy = false;
 let accountVersion = 0,
   lastProductSync = 0,
@@ -2225,8 +2411,21 @@ function readStored(storage, key, fallback) {
   }
 }
 function clearPendingTransaction(requestId) {
-  if (getPendingTransaction()?.args.p_request_id === requestId)
+  const pending = getPendingTransaction();
+  if (pending?.args.p_request_id === requestId) {
     localStorage.removeItem("shop-pending-transaction");
+    if (pending.slip) slipStore("delete", pending.slip.digest).catch(() => {});
+  }
+}
+function restartPaymentRequestIds() {
+  checkoutAttempt = null;
+  creditAttempt = null;
+  walletTopupRequestId = null;
+  debtRequests.clear();
+  if (selectedWalletForPayment)
+    selectedWalletForPayment.requestId = newWalletRequestId();
+  if (window.pendingQrPayment?.requestId)
+    window.pendingQrPayment.requestId = newWalletRequestId();
 }
 async function shopFetch(input, options = {}) {
   const controller = new AbortController();
@@ -2292,16 +2491,22 @@ async function sendReliableRpc(operation, args) {
     const signature = transactionSignature(operation, args);
     if (pending && pending.signature !== signature)
       return { error: { message: "pending transaction" } };
-    const reference = transactionUsesQr(operation, args)
-      ? pending?.reference ||
-        document.getElementById("qrReference").value.trim()
-      : "";
+    const usesQr = transactionUsesQr(operation, args);
+    const reference = pending?.reference || "";
+    if (
+      usesQr &&
+      !pending?.slip &&
+      !reference &&
+      (!paymentSlip || slipPhotoBusy)
+    )
+      return { error: { message: "payment slip required" } };
     if (!pending) {
       pending = {
         operation,
         args: structuredClone(args),
         signature,
         reference,
+        slip: usesQr ? { ...paymentSlip } : null,
         createdAt: new Date().toISOString(),
         ownerId: cloudUser?.id || null,
         cart: cart.map(({ img, ...item }) => item),
@@ -2321,22 +2526,42 @@ async function sendReliableRpc(operation, args) {
       }
     }
     renderRecovery();
-    const response = await cloud.rpc("submit_shop_transaction", {
-      p_operation: pending.operation,
-      p_parameters: pending.args,
-      p_reference: pending.reference || null,
-      p_device_token: localStorage.getItem("shop-device-token"),
-    });
-    if (!response.error) clearPendingTransaction(pending.args.p_request_id);
+    let response;
+    if (pending.slip) {
+      const path = await uploadPendingSlip(pending);
+      response = await cloud.rpc("submit_shop_slip_transaction", {
+        p_operation: pending.operation,
+        p_parameters: pending.args,
+        p_slip_path: path,
+        p_device_token: localStorage.getItem("shop-device-token"),
+      });
+    } else {
+      response = await cloud.rpc("submit_shop_transaction", {
+        p_operation: pending.operation,
+        p_parameters: pending.args,
+        p_reference: pending.reference || null,
+        p_device_token: localStorage.getItem("shop-device-token"),
+      });
+    }
+    if (response.error?.message?.includes("slip already used")) {
+      clearPendingTransaction(pending.args.p_request_id);
+      restartPaymentRequestIds();
+    } else if (!response.error)
+      clearPendingTransaction(pending.args.p_request_id);
     else if (
       response.error.code?.startsWith("22") ||
       response.error.code === "P0001"
     ) {
-      if (!pending.reference)
+      if (!pending.reference && !pending.slip)
         clearPendingTransaction(pending.args.p_request_id);
     }
     return response;
   } catch (error) {
+    if (error?.message?.includes("slip already used")) {
+      const failed = getPendingTransaction();
+      if (failed) clearPendingTransaction(failed.args.p_request_id);
+      restartPaymentRequestIds();
+    }
     return { error };
   } finally {
     paymentSending = false;
@@ -2398,6 +2623,7 @@ async function reviewPendingPayment() {
   });
   if (error) return toast("บันทึกผลตรวจสอบไม่สำเร็จ กรุณาลองอีกครั้ง");
   clearPendingTransaction(pending.args.p_request_id);
+  restartPaymentRequestIds();
   renderRecovery();
   toast("เก็บผลตรวจสอบไว้ในฐานข้อมูลแล้ว");
 }
@@ -2408,6 +2634,8 @@ function clearPrivateViews() {
   historyRange = null;
   debtRows = [];
   selectedWalletForPayment = null;
+  resetPaymentSlip();
+  closeStoredSlip();
   for (const id of [
     "creditName",
     "creditDue",
@@ -2415,7 +2643,6 @@ function clearPrivateViews() {
     "walletTopupName",
     "walletTopupAmount",
     "walletPayName",
-    "qrReference",
   ])
     if (document.getElementById(id)) document.getElementById(id).value = "";
   for (const id of [
@@ -2476,6 +2703,20 @@ async function exportData() {
     const { data, error } = await cloud.rpc("export_shop_backup");
     if (error || data?.format !== "village-shop-backup")
       throw error || new Error("Invalid backup");
+    data.attachments = [];
+    for (const slip of data.tables.shop_payment_slips || []) {
+      const file = await cloud.storage
+        .from("shop-payment-slips")
+        .download(slip.path);
+      if (file.error) throw file.error;
+      const dataUrl = await new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result);
+        reader.onerror = reject;
+        reader.readAsDataURL(file.data);
+      });
+      data.attachments.push({ path: slip.path, data_url: dataUrl });
+    }
     downloadJson(
       data,
       "shop-backup-" + new Date().toISOString().slice(0, 10) + ".json",
@@ -2584,6 +2825,15 @@ function validMoney(amount) {
   );
 }
 function paymentError(error) {
+  if (error?.message?.includes("slip already used"))
+    return "ภาพสลิปนี้ใช้กับรายการอื่นแล้ว กรุณาตรวจการชำระ";
+  if (
+    error?.message?.includes("slip required") ||
+    error?.message?.includes("slip upload")
+  )
+    return "กรุณาแนบภาพสลิปก่อนยืนยันรับเงิน";
+  if (error?.message?.includes("slip photo unavailable"))
+    return "อ่านภาพสลิปที่เก็บไว้ไม่ได้ ให้เจ้าของตรวจสอบรายการรอตรวจสอบ";
   if (error?.message?.includes("approved terminal"))
     return "เครื่องนี้ยังไม่ได้เชื่อมเครื่องขาย ให้เจ้าของร้านสร้างรหัสในเมนูจัดการบุคลากร แล้วใช้เมนูเชื่อมเครื่องขาย";
   if (error?.message?.includes("เก็บรายการ")) return error.message;
@@ -2692,6 +2942,11 @@ function renderHistory() {
           '</small><p class="payment-breakdown">' +
           safe(parts.join(" · ")) +
           '</p></summary><div class="debt-sales">' +
+          (Number(row.qr_amount) > 0
+            ? '<button class="soft" data-slip-event="' +
+              safe(row.event_key) +
+              '">ดูสลิป</button>'
+            : "") +
           (row.items || [])
             .filter((item) => item.name)
             .map(
@@ -2719,6 +2974,7 @@ async function openAmountQr(amount, pending) {
     document.getElementById("paymentQr").innerHTML = qr.createSvgTag(6, 4);
     document.getElementById("paymentQrAmount").textContent =
       walletMoney(amount);
+    resetPaymentSlip();
     window.pendingQrPayment = { ...pending, amount };
     document.getElementById("paymentQrModal").style.display = "flex";
   } catch (error) {
@@ -2727,11 +2983,8 @@ async function openAmountQr(amount, pending) {
 }
 
 async function confirmQrPayment() {
-  if (
-    document.getElementById("qrReference").value.trim().replace(/\s+/g, "")
-      .length < 6
-  ) {
-    toast("ตรวจเงินเข้าแล้วกรอกเลขอ้างอิงจากรายการธนาคารก่อนยืนยัน");
+  if (!paymentSlip || slipPhotoBusy) {
+    toast("แนบภาพสลิปและตรวจยอดเงินเข้าก่อนยืนยัน");
     return;
   }
   if (qrConfirmBusy || walletTopupBusy) return;

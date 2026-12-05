@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <title>เช็กราคาสินค้า</title>
-    <link rel="stylesheet" href="./app.css?v=20261205-resilience-1" />
+    <link rel="stylesheet" href="./app.css?v=20261205-slip-1" />
   </head>
   <body>
     <main class="app">
@@ -388,18 +388,46 @@
             หลังลูกค้าโอนแล้ว โปรดตรวจยอดเงินจริงในบัญชีกรุงไทยก่อนกดยืนยัน
             ระบบนี้ยังไม่ได้ตรวจสอบเงินเข้าอัตโนมัติ
           </p>
-          <label class="login-label" for="qrReference"
-            >เลขอ้างอิงจากรายการเงินเข้าในธนาคาร</label
-          >
+          <div class="slip-photo-actions">
+            <button
+              class="soft"
+              type="button"
+              onclick="document.getElementById('qrSlipCamera').click()"
+            >
+              ถ่ายสลิป
+            </button>
+            <button
+              class="ghost"
+              type="button"
+              onclick="document.getElementById('qrSlipFile').click()"
+            >
+              เลือกรูปสลิป
+            </button>
+          </div>
           <input
-            id="qrReference"
-            class="login-input"
-            type="text"
-            minlength="6"
-            maxlength="120"
-            autocomplete="off"
-            placeholder="ตรวจยอดเข้า แล้วกรอกเลขอ้างอิง"
+            id="qrSlipCamera"
+            type="file"
+            accept="image/*"
+            capture="environment"
+            hidden
+            onchange="selectPaymentSlip(this)"
           />
+          <input
+            id="qrSlipFile"
+            type="file"
+            accept="image/*"
+            hidden
+            onchange="selectPaymentSlip(this)"
+          />
+          <img
+            id="qrSlipPreview"
+            class="slip-preview"
+            hidden
+            alt="สลิปที่แนบสำหรับรายการนี้"
+          />
+          <p id="qrSlipStatus" class="sub" role="status">
+            ถ่ายหรือเลือกรูปสลิป แล้วตรวจยอดเงินเข้าก่อนยืนยัน
+          </p>
           <button
             class="primary"
             style="width: 100%"
@@ -408,6 +436,24 @@
           >
             ยืนยันว่าได้รับเงินแล้ว
           </button>
+        </section>
+      </div>
+      <div
+        id="storedSlipModal"
+        class="login-modal"
+        style="display: none"
+        onclick="if (event.target === this) closeStoredSlip();"
+      >
+        <section class="login-dialog">
+          <div class="row">
+            <h2>สลิปชำระเงิน</h2>
+            <button class="ghost" onclick="closeStoredSlip()">ปิด</button>
+          </div>
+          <img
+            id="storedSlipImage"
+            class="stored-slip-image"
+            alt="สลิปชำระเงินของบิล"
+          />
         </section>
       </div>
       <div
@@ -712,6 +758,6 @@
       </section>
       <div id="toast" role="status" aria-live="polite"></div>
     </main>
-    <script type="module" src="./bootstrap.js?v=20261205-resilience-1"></script>
+    <script type="module" src="./bootstrap.js?v=20261205-slip-1"></script>
   </body>
 </html>
