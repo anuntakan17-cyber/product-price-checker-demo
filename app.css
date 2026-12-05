@@ -1247,3 +1247,31 @@ select {
 #paymentQrModal {
   z-index: 30;
 }
+
+.recovery-panel {
+  margin: 12px 0;
+  padding: 16px;
+  background: var(--amber);
+  border-radius: 14px;
+}
+.recovery-panel p {
+  margin: 0 0 12px;
+  line-height: 1.6;
+}
+.recovery-panel button {
+  min-height: 48px;
+  width: 100%;
+  margin: 4px 0;
+}
+.history-undated {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  margin: 16px 0;
+  min-height: 44px;
+}
+.history-undated input {
+  width: 20px;
+  height: 20px;
+  flex-shrink: 0;
+}
