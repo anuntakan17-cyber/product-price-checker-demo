@@ -58,7 +58,8 @@ let historyRows = [],
   historyCursor = null,
   historyBusy = false,
   historyMore = false,
-  historyVersion = 0;
+  historyVersion = 0,
+  historyRange = null;
 let toastTimer = null,
   qrGeneratorPromise = null;
 function canManage() {
@@ -1093,12 +1094,81 @@ async function loadDebts() {
     document.getElementById("debtCustomerSearch")?.value || "",
   );
 }
+function historyDateRange(fromValue, toValue, now = new Date()) {
+  if (!fromValue && !toValue) {
+    return {
+      from: new Date(now.getTime() - 24 * 60 * 60 * 1000).toISOString(),
+      to: now.toISOString(),
+    };
+  }
+  const parseDay = (value) => {
+    const day = new Date(value + "T00:00:00+07:00");
+    if (
+      !/^\d{4}-\d{2}-\d{2}$/.test(value) ||
+      !Number.isFinite(day.getTime()) ||
+      new Date(day.getTime() + 7 * 60 * 60 * 1000)
+        .toISOString()
+        .slice(0, 10) !== value
+    )
+      throw new Error("กรุณาเลือกวันที่ให้ถูกต้อง");
+    return day;
+  };
+  const start = parseDay(fromValue || toValue);
+  const end = parseDay(toValue || fromValue);
+  if (end < start) throw new Error("วันที่สิ้นสุดต้องไม่น้อยกว่าวันที่เริ่มต้น");
+  return {
+    from: start.toISOString(),
+    to: new Date(end.getTime() + 24 * 60 * 60 * 1000).toISOString(),
+  };
+}
+function resetHistoryDate() {
+  document.getElementById("historyFromDate").value = "";
+  document.getElementById("historyToDate").value = "";
+  return loadHistory();
+}
 async function loadHistory() {
+  if (!canManage()) return;
+  const fromDate = document.getElementById("historyFromDate").value;
+  const toDate = document.getElementById("historyToDate").value;
+  const hasDate = Boolean(fromDate || toDate);
+  document.getElementById("historyReset").hidden = !hasDate;
+  let range;
+  try {
+    range = historyDateRange(fromDate, toDate);
+  } catch (error) {
+    historyVersion++;
+    historyRange = null;
+    historyRows = [];
+    historyMore = false;
+    historyBusy = false;
+    document.getElementById("historyMore").hidden = true;
+    document.getElementById("historyRangeLabel").textContent = error.message;
+    document.getElementById("historyList").textContent =
+      "กรุณาปรับช่วงวันที่เพื่อแสดงรายการ";
+    return;
+  }
   historyVersion++;
+  historyRange = range;
   historyRows = [];
   historyCursor = null;
   historyMore = true;
   historyBusy = false;
+  const formatDay = (value) =>
+    new Date(value).toLocaleDateString("th-TH", {
+      timeZone: "Asia/Bangkok",
+      day: "numeric",
+      month: "long",
+      year: "numeric",
+    });
+  document.getElementById("historyRangeLabel").textContent = hasDate
+    ? "แสดงรายการ " +
+      formatDay(range.from) +
+      " ถึง " +
+      formatDay(new Date(Date.parse(range.to) - 1)) +
+      " · เวลาไทย"
+    : "แสดงรายการย้อนหลัง 24 ชั่วโมงล่าสุด";
+  document.getElementById("historyMore").hidden = true;
+  document.getElementById("historyMore").disabled = false;
   document.getElementById("historyList").textContent = "กำลังโหลดประวัติ…";
   await loadMoreHistory();
 }
@@ -2012,11 +2082,13 @@ function paymentError(error) {
   return "บันทึกไม่สำเร็จ กรุณาตรวจอินเทอร์เน็ตแล้วลองอีกครั้ง";
 }
 async function loadMoreHistory() {
-  if (!canManage() || historyBusy || !historyMore) return;
+  if (!canManage() || historyBusy || !historyMore || !historyRange) return;
   const version = historyVersion;
   historyBusy = true;
   try {
-    const { data, error } = await cloud.rpc("list_payment_history", {
+    const { data, error } = await cloud.rpc("list_payment_history_range", {
+      p_from_time: historyRange.from,
+      p_to_time: historyRange.to,
       p_before_time: historyCursor?.sort_time || null,
       p_before_key: historyCursor?.event_key || null,
       p_limit: 50,
@@ -2029,7 +2101,12 @@ async function loadMoreHistory() {
     historyMore = rows.length === 50;
     renderHistory();
   } catch (error) {
-    if (version === historyVersion) toast("โหลดประวัติไม่สำเร็จ กรุณาลองอีกครั้ง");
+    if (version === historyVersion) {
+      if (!historyRows.length)
+        document.getElementById("historyList").textContent =
+          "โหลดประวัติไม่สำเร็จ กรุณากดรีเฟรชเพื่อลองอีกครั้ง";
+      toast("โหลดประวัติไม่สำเร็จ กรุณาลองอีกครั้ง");
+    }
   } finally {
     if (version === historyVersion) {
       historyBusy = false;
@@ -2065,7 +2142,9 @@ function renderHistory() {
           );
         const date = row.legacy
           ? "ไม่ทราบวันและช่องทางรับเงิน"
-          : new Date(row.occurred_at).toLocaleString("th-TH");
+          : new Date(row.occurred_at).toLocaleString("th-TH", {
+              timeZone: "Asia/Bangkok",
+            });
         return (
           '<details class="debt-group"><summary><div class="row"><strong>' +
           safe(titles[row.event_kind] || row.event_kind) +
@@ -2094,7 +2173,7 @@ function renderHistory() {
           "</div></details>"
         );
       })
-      .join("") || '<p class="sub">ยังไม่มีประวัติการชำระ</p>';
+      .join("") || '<p class="sub">ไม่มีรายการในช่วงเวลาที่เลือก</p>';
 }
 async function openAmountQr(amount, pending) {
   try {

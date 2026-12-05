@@ -1097,6 +1097,50 @@ button:disabled {
   color: var(--muted);
   line-height: 1.6;
 }
+#historyView > .card > .row > div {
+  flex: 1;
+  min-width: 0;
+}
+#historyView > .card > .row > button {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+.history-filter {
+  display: flex;
+  align-items: flex-end;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 20px;
+}
+.history-date-field {
+  display: flex;
+  flex: 1 1 220px;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  color: var(--muted);
+  font-size: 14px;
+}
+.history-date-field input {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  min-height: 48px;
+  font: inherit;
+  font-size: 16px;
+  color: var(--ink);
+  padding: 11px 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: white;
+}
+.history-filter button {
+  flex: 1 1 160px;
+  min-height: 48px;
+}
+.history-range {
+  margin: 12px 0 0;
+}
 .history-more {
   width: 100%;
   margin-top: 12px;

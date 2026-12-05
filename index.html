@@ -274,6 +274,37 @@
             </div>
             <button class="ghost" onclick="loadHistory()">รีเฟรช</button>
           </div>
+          <div class="history-filter">
+            <label class="history-date-field" for="historyFromDate">
+              <span>ตั้งแต่วันที่</span>
+              <input
+                id="historyFromDate"
+                type="date"
+                onchange="loadHistory()"
+                aria-describedby="historyRangeLabel"
+              />
+            </label>
+            <label class="history-date-field" for="historyToDate">
+              <span>ถึงวันที่</span>
+              <input
+                id="historyToDate"
+                type="date"
+                onchange="loadHistory()"
+                aria-describedby="historyRangeLabel"
+              />
+            </label>
+            <button
+              id="historyReset"
+              class="soft"
+              hidden
+              onclick="resetHistoryDate()"
+            >
+              24 ชั่วโมงล่าสุด
+            </button>
+          </div>
+          <p id="historyRangeLabel" class="sub history-range" role="status">
+            แสดงรายการย้อนหลัง 24 ชั่วโมงล่าสุด
+          </p>
           <div id="historyList" class="debt-list"></div>
           <button
             id="historyMore"
