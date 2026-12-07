@@ -223,10 +223,18 @@ async function signOut() {
 }
 async function handleSession(session) {
   const sessionVersion = ++accountVersion;
-  clearPrivateViews();
+  const sameAccount = Boolean(
+    cloudUser?.id && cloudUser.id === session?.user?.id,
+  );
+  const previousRole = cloudRole;
+  // Supabase can re-emit the current session when Chrome returns from the
+  // native camera/file picker. Recheck access without dismissing the draft.
+  if (!sameAccount) clearPrivateViews();
   cloudUser = session?.user || null;
   cloudReady = false;
-  cloudRole = null;
+  // Keep the last confirmed role during same-account checks so overlapping
+  // refreshes can still detect a downgrade. canManage stays false meanwhile.
+  if (!sameAccount) cloudRole = null;
   document.getElementById("signOutBtn").style.display = cloudUser ? "" : "none";
   document.getElementById("signInBtn").style.display = cloudUser ? "none" : "";
   document.getElementById("manageTab").style.display = "none";
@@ -237,9 +245,11 @@ async function handleSession(session) {
   document.getElementById("walletPayBtn").style.display = "none";
   document.getElementById("importLocalBtn").style.display = "none";
   if (cloudChannel) {
-    await cloud.removeChannel(cloudChannel);
+    const previousChannel = cloudChannel;
     cloudChannel = null;
+    await cloud.removeChannel(previousChannel);
   }
+  if (sessionVersion !== accountVersion) return;
   if (cloudUser) {
     syncStatus("กำลังตรวจสิทธิ์บัญชี…");
     let { data: member, error } = await cloud
@@ -248,7 +258,9 @@ async function handleSession(session) {
       .eq("user_id", cloudUser.id)
       .maybeSingle();
     if (sessionVersion !== accountVersion) return;
-    if (!error && member) {
+    if (!error && ["owner", "staff"].includes(member?.role)) {
+      if (sameAccount && previousRole && previousRole !== member.role)
+        clearPrivateViews();
       cloudRole = member.role;
       cloudReady = true;
       document.getElementById("manageTab").style.display = "";
@@ -260,10 +272,15 @@ async function handleSession(session) {
       document.getElementById("walletTab").style.display = "";
       document.getElementById("walletPayBtn").style.display = "";
       if (cloudRole === "owner") await renderStaff();
-    } else syncStatus(error ? "บัญชียังเชื่อมข้อมูลร้านไม่ได้" : "บัญชีนี้ยังไม่มีสิทธิ์จัดการร้าน");
+    } else {
+      cloudRole = null;
+      clearPrivateViews();
+      syncStatus(error ? "บัญชียังเชื่อมข้อมูลร้านไม่ได้" : "บัญชีนี้ยังไม่มีสิทธิ์จัดการร้าน");
+    }
   } else syncStatus("ค้นหาราคาได้เลย · ไม่ต้องเข้าสู่ระบบ");
   if (sessionVersion !== accountVersion) return;
   await loadCloudProducts();
+  if (sessionVersion !== accountVersion) return;
   subscribeCloud();
   renderRecovery();
 }
