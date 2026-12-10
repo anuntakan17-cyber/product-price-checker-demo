@@ -3,8 +3,25 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="description" content="ค้นหาราคาให้ลูกค้าได้ แม้เจ้าของร้านไม่อยู่" />
+    <meta name="theme-color" content="#176b4b" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta
+      name="apple-mobile-web-app-status-bar-style"
+      content="black-translucent"
+    />
+    <meta name="apple-mobile-web-app-title" content="เช็กราคา" />
     <title>เช็กราคาสินค้า</title>
-    <link rel="stylesheet" href="./app.css?v=20261207-camera-session-1" />
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <link
+      rel="icon"
+      href="./icons/icon-192.png"
+      sizes="192x192"
+      type="image/png"
+    />
+    <link rel="apple-touch-icon" href="./icons/icon-192.png" sizes="192x192" />
+    <link rel="stylesheet" href="./app.css?v=20261210-pwa-1" />
   </head>
   <body>
     <main class="app">
@@ -758,9 +775,15 @@
       </section>
       <div id="toast" role="status" aria-live="polite"></div>
     </main>
-    <script
-      type="module"
-      src="./bootstrap.js?v=20261207-camera-session-1"
-    ></script>
+    <script>
+      if ("serviceWorker" in navigator) {
+        window.addEventListener("load", () => {
+          navigator.serviceWorker.register("./sw.js").catch((error) => {
+            console.warn("Service worker registration failed", error);
+          });
+        });
+      }
+    </script>
+    <script type="module" src="./bootstrap.js?v=20261210-pwa-1"></script>
   </body>
 </html>
