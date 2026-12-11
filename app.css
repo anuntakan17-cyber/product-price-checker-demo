@@ -1344,3 +1344,43 @@ button:focus-visible,input:focus-visible,.brand:focus-visible { outline:3px soli
 .search { background:#fbfdfb; }
 @media(max-width:760px) { .brand h1{font-size:19px;} .card{border-radius:19px;} .account-bar{margin-bottom:10px;} }
 @media(prefers-reduced-motion:reduce) { *,*::before,*::after{scroll-behavior:auto!important;transition-duration:.01ms!important;} }
+
+
+/* Checkout popups: clear hierarchy, compact labels, and touch friendly actions. */
+.login-modal:has(.checkout-dialog) { background: rgba(18, 38, 30, 0.68); -webkit-backdrop-filter: blur(5px); backdrop-filter: blur(5px); }
+.checkout-dialog { position: relative; width: min(100%, 460px); max-height: calc(100dvh - 36px); overflow: auto; overscroll-behavior: contain; padding: 22px; border: 1px solid #d9e9de; border-radius: 24px; box-shadow: 0 24px 72px rgba(12, 38, 25, 0.3); animation: checkout-dialog-in 180ms ease-out both; }
+.checkout-dialog::before { content: ""; position: absolute; inset: 0 0 auto; height: 5px; background: linear-gradient(90deg, #176b4b, #62b68a); }
+.checkout-dialog .row { align-items: flex-start; gap: 12px; margin: 0 0 16px; padding: 4px 0 14px; border-bottom: 1px solid var(--line); }
+.checkout-dialog .row > div { min-width: 0; }
+.checkout-dialog h2 { display: flex; align-items: center; gap: 10px; margin: 0 0 5px; font-size: 20px; line-height: 1.3; }
+.checkout-dialog h2::before { display: inline-grid; width: 38px; height: 38px; flex: 0 0 38px; place-items: center; border-radius: 13px; background: var(--mint); color: var(--green); font-size: 21px; }
+.payment-choice-dialog h2::before { content: "฿"; }
+.qr-dialog h2::before { content: "▦"; }
+.wallet-pay-dialog h2::before { content: "◉"; }
+.credit-dialog h2::before { content: "＋"; }
+.checkout-dialog .row .sub { margin: 0; line-height: 1.5; }
+.checkout-dialog .row > button.ghost { width: 42px; min-width: 42px; height: 42px; min-height: 42px; padding: 0; overflow: hidden; color: var(--muted); background: #f2f6f3; font-size: 0; }
+.checkout-dialog .row > button.ghost::before { content: "×"; font-size: 24px; font-weight: 500; line-height: 1; }
+#paymentChoiceAmount, #creditSummary, #walletPayBalance { display: block; margin: 12px 0 16px !important; padding: 12px 14px; border: 1px solid #dcece1; border-radius: 15px; background: linear-gradient(135deg, #f1f9f3, #e8f4ec); color: var(--green); font-weight: 750; line-height: 1.5; }
+.payment-choice-dialog #paymentChoiceAmount { font-size: 18px; text-align: center; }
+.payment-method-actions { gap: 12px; margin-top: 16px; }
+.payment-method-actions button { display: flex; align-items: center; justify-content: center; gap: 9px; min-height: 68px; border-radius: 16px; font-size: 17px; }
+.payment-method-actions button[onclick*="'cash'"]::before, #walletPayCashBtn::before { content: "฿"; }
+.payment-method-actions button[onclick*="'qr'"]::before, #walletPayQrBtn::before { content: "▦"; }
+.payment-method-actions button::before, #walletPayCashBtn::before, #walletPayQrBtn::before, #saveCreditBtn::before { font-size: 21px; line-height: 1; }
+.checkout-dialog .login-label { display: flex; align-items: center; gap: 7px; margin: 12px 0 6px; color: #53655b; font-size: 13px; font-weight: 700; }
+.credit-dialog .login-label[for="creditName"]::before, .wallet-pay-dialog .login-label[for="walletPayName"]::before { content: "♙"; color: var(--green); }
+.credit-dialog .login-label[for="creditDue"]::before { content: "◷"; color: var(--green); }
+.credit-dialog .login-label[for="creditPaid"]::before { content: "฿"; color: var(--green); }
+.credit-dialog .login-label[for="creditPaidMethod"]::before { content: "▦"; color: var(--green); }
+.checkout-dialog .login-input { min-height: 52px; border-color: #dce6df; border-radius: 13px; background: #fbfdfb; }
+.checkout-dialog .login-input:focus { border-color: #5b9d78; box-shadow: 0 0 0 3px rgba(42, 131, 83, 0.12); outline: 0; }
+.checkout-dialog .customer-suggestions { position: relative; z-index: 1; }
+#walletPayCashBtn, #walletPayQrBtn, #saveCreditBtn { display: flex; align-items: center; justify-content: center; gap: 9px; min-height: 58px; border-radius: 15px; font-size: 16px; }
+#saveCreditBtn::before { content: "✓"; }
+.qr-dialog .payment-qr { min-height: 250px; margin: 14px auto; border: 1px solid var(--line); border-radius: 18px; background: #f8fbf8; }
+.qr-dialog .qr-payee { padding: 11px 14px; border: 1px solid var(--line); border-radius: 14px; background: #fbfdfb; }
+.qr-dialog .qr-amount { padding: 8px; border-radius: 14px; background: var(--mint); }
+@keyframes checkout-dialog-in { from { opacity: 0; transform: translateY(10px) scale(0.985); } to { opacity: 1; transform: translateY(0) scale(1); } }
+@media (max-width: 520px) { .checkout-dialog { width: 100%; padding: 20px 16px; border-radius: 21px; } .checkout-dialog h2 { font-size: 18px; } .payment-method-actions { gap: 9px; } .payment-method-actions button { min-height: 64px; padding: 9px 6px; font-size: 15px; } .qr-dialog .payment-qr { min-height: 215px; } }
+@media (prefers-reduced-motion: reduce) { .checkout-dialog { animation: none; } }
