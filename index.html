@@ -21,7 +21,7 @@
       type="image/png"
     />
     <link rel="apple-touch-icon" href="./icons/icon-192.png" sizes="192x192" />
-    <link rel="stylesheet" href="./app.css?v=20261210-ui-2" />
+    <link rel="stylesheet" href="./app.css?v=20261210-ui-3" />
   </head>
   <body>
     <main class="app">
@@ -361,7 +361,7 @@
         style="display: none"
         onclick="if (event.target === this) closePaymentChoice();"
       >
-        <section class="login-dialog">
+        <section class="login-dialog checkout-dialog payment-choice-dialog">
           <div class="row">
             <div>
               <h2>เลือกรับชำระเงิน</h2>
@@ -384,7 +384,7 @@
         style="display: none"
         onclick="if (event.target === this) closePaymentQr();"
       >
-        <section class="login-dialog qr-dialog">
+        <section class="login-dialog checkout-dialog qr-dialog">
           <div class="row">
             <div>
               <h2>ชำระผ่าน QR</h2>
@@ -476,7 +476,7 @@
         style="display: none"
         onclick="if (event.target === this) closeWalletPayModal();"
       >
-        <section class="login-dialog">
+        <section class="login-dialog checkout-dialog wallet-pay-dialog">
           <div class="row">
             <div>
               <h2>ชำระด้วยเครดิต</h2>
@@ -525,7 +525,7 @@
         style="display: none"
         onclick="if (event.target === this) closeCreditForm();"
       >
-        <section class="login-dialog">
+        <section class="login-dialog checkout-dialog credit-dialog">
           <div class="row">
             <div>
               <h2>จดค้างชำระ</h2>
