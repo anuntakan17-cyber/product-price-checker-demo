@@ -1,4 +1,4 @@
-const CACHE_VERSION = "price-checker-v20261211-history-1";
+const CACHE_VERSION = "price-checker-v20261211-icon-1";
 const APP_SHELL = [
   "./",
   "./index.html",
@@ -10,6 +10,9 @@ const APP_SHELL = [
   "./vendor/qrcode.js",
   "./wasm/shop_core.js",
   "./wasm/shop_core_bg.wasm",
+  "./icons/icon.svg",
+  "./icons/icon-maskable.svg",
+  "./icons/favicon.svg",
   "./icons/icon-192.png",
   "./icons/icon-512.png",
   "./icons/icon-maskable-192.png",
