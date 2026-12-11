@@ -846,12 +846,17 @@ button {
 }
 .sale-actions {
   display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 8px;
-  margin-top: 12px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 14px;
 }
 .sale-actions button {
-  min-height: 48px;
+  min-height: 72px;
+  border-radius: 18px;
+  padding: 12px 14px;
+  font-size: 18px;
+  font-weight: 750;
+  line-height: 1.25;
 }
 .sale-actions button:last-child {
   grid-column: 1/-1;
