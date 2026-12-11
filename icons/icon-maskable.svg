@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- ระบบเช็กราคา - ไอคอนแอปแบบเวกเตอร์ (ขยายได้คมทุกขนาด) -->
+<!-- สีหลัก #176b4b ตรงกับ theme_color ของระบบ -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" role="img" aria-label="ไอคอนระบบเช็กราคา">
+  <rect width="1024" height="1024" fill="#176b4b" />
+  <g transform="translate(512,512) scale(0.76) translate(-512,-512)" fill="none" stroke="#ffffff" stroke-width="80" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M356 196 V 838" />
+    <path d="M356 196 H 596 C 742 196 784 268 784 350 C 784 432 742 508 596 508 H 356" />
+    <path d="M356 508 H 596 C 742 508 784 580 784 664 C 784 748 742 838 596 838 H 356" />
+    <path d="M240 196 H 726" />
+    <path d="M240 508 H 726" />
+  </g>
+</svg>
