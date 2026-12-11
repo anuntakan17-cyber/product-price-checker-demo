@@ -1252,22 +1252,14 @@ function historyDateRange(fromValue, toValue, now = new Date()) {
   };
 }
 function resetHistoryDate() {
-  document.getElementById("historyUndated").checked = false;
   document.getElementById("historyFromDate").value = "";
   document.getElementById("historyToDate").value = "";
   return loadHistory();
 }
 async function loadHistory() {
   if (!canManage()) return;
-  const showingUndated = document.getElementById("historyUndated").checked;
-  document.getElementById("historyFromDate").disabled = showingUndated;
-  document.getElementById("historyToDate").disabled = showingUndated;
-  const fromDate = showingUndated
-    ? ""
-    : document.getElementById("historyFromDate").value;
-  const toDate = showingUndated
-    ? ""
-    : document.getElementById("historyToDate").value;
+  const fromDate = document.getElementById("historyFromDate").value;
+  const toDate = document.getElementById("historyToDate").value;
   const hasDate = Boolean(fromDate || toDate);
   document.getElementById("historyReset").hidden = !hasDate;
   let range;
@@ -1308,14 +1300,10 @@ async function loadHistory() {
   document.getElementById("historyMore").hidden = true;
   document.getElementById("historyMore").disabled = false;
   document.getElementById("historyList").textContent = "กำลังโหลดประวัติ…";
-  const undated = document.getElementById("historyUndated").checked;
   document.getElementById("historyTotals").textContent = "";
-  if (undated)
-    document.getElementById("historyRangeLabel").textContent =
-      "ประวัติเดิมที่ไม่ทราบวันรับเงินจริง";
   const version = historyVersion;
   await loadMoreHistory();
-  if (!undated && version === historyVersion) {
+  if (version === historyVersion) {
     const { data, error } = await cloud.rpc("shop_period_totals", {
       p_from_time: range.from,
       p_to_time: range.to,
@@ -2879,22 +2867,13 @@ async function loadMoreHistory() {
   const version = historyVersion;
   historyBusy = true;
   try {
-    const undated = document.getElementById("historyUndated").checked;
-    const { data, error } = await cloud.rpc(
-      undated ? "list_undated_history" : "list_payment_history_range",
-      undated
-        ? {
-            p_before_key: historyCursor?.event_key || null,
-            p_limit: 50,
-          }
-        : {
-            p_from_time: historyRange.from,
-            p_to_time: historyRange.to,
-            p_before_time: historyCursor?.sort_time || null,
-            p_before_key: historyCursor?.event_key || null,
-            p_limit: 50,
-          },
-    );
+    const { data, error } = await cloud.rpc("list_payment_history_range", {
+      p_from_time: historyRange.from,
+      p_to_time: historyRange.to,
+      p_before_time: historyCursor?.sort_time || null,
+      p_before_key: historyCursor?.event_key || null,
+      p_limit: 50,
+    });
     if (error) throw error;
     if (version !== historyVersion) return;
     const rows = data || [];
