@@ -1,9 +1,9 @@
-const CACHE_VERSION = "price-checker-v20261210-ui-1";
+const CACHE_VERSION = "price-checker-v20261210-ui-2";
 const APP_SHELL = [
   "./",
   "./index.html",
   "./manifest.webmanifest",
-  "./app.css?v=20261210-ui-1",
+  "./app.css?v=20261210-ui-2",
   "./bootstrap.js?v=20261210-pwa-1",
   "./app.js?v=20261210-pwa-1",
   "./core.js",
