@@ -536,6 +536,31 @@ function renderAdmin(query) {
       .join("") ||
     (q ? "<small>ไม่พบสินค้าที่ค้นหา</small>" : "<small>ยังไม่มีสินค้า</small>");
 }
+function renderNameSuggestions() {
+  const box = document.getElementById("nameSuggestions");
+  if (!box) return;
+  const q = document
+    .getElementById("name")
+    .value.trim()
+    .toLocaleLowerCase("th");
+  if (!q || editingProductId !== null) {
+    box.innerHTML = "";
+    return;
+  }
+  const matches = core.search(products, q).slice(0, 8);
+  box.innerHTML =
+    matches
+      .map(
+        (p) =>
+          `<div class="item" onclick="useExistingProduct(${p.id})"><img src="${p.img || ""}" onerror="this.style.visibility='hidden'"><div class="meta"><strong>${safe(p.name)}</strong><small>${safe(p.detail || "")} · ฿${Number(p.price).toLocaleString()}</small></div><b>แก้ไข</b></div>`,
+      )
+      .join("") || "<small>ไม่พบสินค้าชื่อนี้ · จะเพิ่มเป็นสินค้าใหม่</small>";
+}
+function useExistingProduct(id) {
+  const box = document.getElementById("nameSuggestions");
+  if (box) box.innerHTML = "";
+  editProduct(id);
+}
 async function renderStaff() {
   const authVersion = accountVersion;
   if (!cloud || cloudRole !== "owner") return;
@@ -685,6 +710,17 @@ async function addProduct() {
     toast("กรอกชื่อและราคาให้ครบ ราคามีทศนิยมได้ไม่เกิน 2 ตำแหน่ง");
     return;
   }
+  const duplicate = products.find(
+    (p) =>
+      Number(p.id) !== Number(editingProductId) &&
+      String(p.name).trim().toLocaleLowerCase("th") ===
+        name.toLocaleLowerCase("th"),
+  );
+  if (duplicate) {
+    toast("มีสินค้าชื่อนี้แล้ว ให้แตะชื่อสินค้านั้นเพื่อแก้ไขแทนการเพิ่มใหม่");
+    renderNameSuggestions();
+    return;
+  }
   const version = photoDraftVersion;
   const wasEditing = editingProductId !== null;
   const existing = products.find((product) => product.id === editingProductId);
@@ -767,6 +803,7 @@ function cancelEdit(force = false) {
   productSaveRequest = null;
   editingRevision = null;
   document.getElementById("name").value = "";
+  renderNameSuggestions();
   document.getElementById("price").value = "";
   document.getElementById("detail").value = "";
   document.getElementById("photo").value = "";
@@ -1178,11 +1215,13 @@ async function loadDebts() {
   }
   if (authVersion !== accountVersion || !canManage()) return;
   if (error) {
+    debtRows = [];
     box.innerHTML =
       '<div class="sub">โหลดรายการไม่ได้ · อาจยังไม่ได้ติดตั้งส่วนขายเชื่อในฐานข้อมูล</div>';
     return;
   }
-  const groups = core.debts(data || []);
+  debtRows = data || [];
+  const groups = core.debts(debtRows);
   box.innerHTML =
     groups
       .map((g, gi) => {

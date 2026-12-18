@@ -644,7 +644,11 @@
             <span id="count" class="file"></span>
           </div>
           <div class="form">
-            <input id="name" placeholder="ชื่อสินค้า" /><input
+            <input
+              id="name"
+              placeholder="ชื่อสินค้า"
+              oninput="renderNameSuggestions()"
+            /><input
               id="price"
               type="number"
               min="0"
@@ -654,6 +658,11 @@
               class="wide"
               placeholder="รายละเอียด เช่น ขนาด สี หรือรุ่น"
             />
+            <div
+              id="nameSuggestions"
+              class="list wide"
+              style="max-height: 190px"
+            ></div>
             <div class="wide photo-actions">
               <button
                 type="button"
@@ -774,6 +783,6 @@
         });
       }
     </script>
-    <script type="module" src="./bootstrap.js?v=20261211-history-1"></script>
+    <script type="module" src="./bootstrap.js?v=20261218-fix-1"></script>
   </body>
 </html>
