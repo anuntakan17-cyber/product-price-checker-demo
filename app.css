@@ -1309,7 +1309,7 @@ select {
 
 
 /* Compact POS refresh: clearer hierarchy, softer surfaces, and quick visual cues. */
-:root { --ink:#172923; --muted:#687a70; --line:#dce8df; --green:#146b49; --mint:#e8f5ec; --paper:#f3f8f4; --amber:#fff4dc; }
+:root { --ink:#172923; --muted:#53655b; --line:#dce8df; --green:#146b49; --mint:#e8f5ec; --paper:#f3f8f4; --amber:#fff4dc; }
 body { background:radial-gradient(ellipse at 8% 0%, #e4f4e9 0, transparent 34rem),var(--paper); }
 .app { max-width:1180px; }
 .top { margin-bottom:16px; }
@@ -1339,7 +1339,9 @@ body { background:radial-gradient(ellipse at 8% 0%, #e4f4e9 0, transparent 34rem
 .cart-head button[onclick*="clearCart()"]::before { content:"×"; }
 button,.choose-photo { transition:transform .15s ease,box-shadow .15s ease,background-color .15s ease; }
 button:hover,.choose-photo:hover { transform:translateY(-1px); }
-button:focus-visible,input:focus-visible,.brand:focus-visible { outline:3px solid #63ae83; outline-offset:2px; }
+button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,summary:focus-visible,.brand:focus-visible { outline:3px solid #176b4b; outline-offset:2px; }
+.price,.amount,.total,.money { font-variant-numeric:tabular-nums; }
+button:active,.choose-photo:active { transform:scale(.98); }
 .primary { box-shadow:0 5px 12px #146b4922; }
 .search { background:#fbfdfb; }
 @media(max-width:760px) { .brand h1{font-size:19px;} .card{border-radius:19px;} .account-bar{margin-bottom:10px;} }
