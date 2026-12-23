@@ -22,7 +22,7 @@
       type="image/png"
     />
     <link rel="apple-touch-icon" href="./icons/icon-192.png" sizes="192x192" />
-    <link rel="stylesheet" href="./app.css?v=20261221-ux-1" />
+    <link rel="stylesheet" href="./app.css?v=20261221-product-name-1" />
   </head>
   <body>
     <main class="app">
@@ -644,11 +644,30 @@
             <span id="count" class="file"></span>
           </div>
           <div class="form">
+            <div class="wide product-name-field">
+              <input
+                id="name"
+                placeholder="ชื่อสินค้า"
+                autocomplete="off"
+                aria-autocomplete="list"
+                aria-controls="productNameSuggestions"
+                aria-describedby="productNameFeedback"
+                aria-expanded="false"
+              />
+              <div
+                id="productNameSuggestions"
+                class="product-suggestions"
+                role="listbox"
+                aria-label="สินค้าเดิม"
+                hidden
+              ></div>
+              <small
+                id="productNameFeedback"
+                class="product-name-feedback"
+                aria-live="polite"
+              ></small>
+            </div>
             <input
-              id="name"
-              placeholder="ชื่อสินค้า"
-              oninput="renderNameSuggestions()"
-            /><input
               id="price"
               type="number"
               min="0"
@@ -658,11 +677,6 @@
               class="wide"
               placeholder="รายละเอียด เช่น ขนาด สี หรือรุ่น"
             />
-            <div
-              id="nameSuggestions"
-              class="list wide"
-              style="max-height: 190px"
-            ></div>
             <div class="wide photo-actions">
               <button
                 type="button"
@@ -783,6 +797,6 @@
         });
       }
     </script>
-    <script type="module" src="./bootstrap.js?v=20261221-ux-1"></script>
+    <script type="module" src="./bootstrap.js?v=20261221-product-name-1"></script>
   </body>
 </html>

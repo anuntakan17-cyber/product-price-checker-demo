@@ -536,31 +536,6 @@ function renderAdmin(query) {
       .join("") ||
     (q ? "<small>ไม่พบสินค้าที่ค้นหา</small>" : "<small>ยังไม่มีสินค้า</small>");
 }
-function renderNameSuggestions() {
-  const box = document.getElementById("nameSuggestions");
-  if (!box) return;
-  const q = document
-    .getElementById("name")
-    .value.trim()
-    .toLocaleLowerCase("th");
-  if (!q || editingProductId !== null) {
-    box.innerHTML = "";
-    return;
-  }
-  const matches = core.search(products, q).slice(0, 8);
-  box.innerHTML =
-    matches
-      .map(
-        (p) =>
-          `<div class="item" onclick="useExistingProduct(${p.id})"><img src="${p.img || ""}" onerror="this.style.visibility='hidden'"><div class="meta"><strong>${safe(p.name)}</strong><small>${safe(p.detail || "")} · ฿${Number(p.price).toLocaleString()}</small></div><b>แก้ไข</b></div>`,
-      )
-      .join("") || "<small>ไม่พบสินค้าชื่อนี้ · จะเพิ่มเป็นสินค้าใหม่</small>";
-}
-function useExistingProduct(id) {
-  const box = document.getElementById("nameSuggestions");
-  if (box) box.innerHTML = "";
-  editProduct(id);
-}
 async function renderStaff() {
   const authVersion = accountVersion;
   if (!cloud || cloudRole !== "owner") return;
@@ -667,8 +642,7 @@ async function handleProductPhotos(input) {
       toast("อ่านบางรูปไม่ได้ กรุณาเลือกรูปนั้นอีกครั้ง");
   } finally {
     photosPending--;
-    document.getElementById("saveProductBtn").disabled =
-      photosPending > 0 || savingProduct;
+    updateProductNameSuggestions();
   }
 }
 function renderProductPhotoPreview() {
@@ -689,6 +663,139 @@ function renderProductPhotoPreview() {
     )
     .join("");
 }
+let productSuggestionIndex = -1;
+function normalizeProductName(value) {
+  return String(value ?? "")
+    .normalize("NFC")
+    .trim()
+    .replace(/\s+/gu, " ")
+    .toLocaleLowerCase("th-TH");
+}
+function findProductNameDuplicate(value, excludeId = editingProductId) {
+  const name = normalizeProductName(value);
+  if (!name) return null;
+  return (
+    products.find(
+      (product) =>
+        normalizeProductName(product.name) === name &&
+        (excludeId === null || Number(product.id) !== Number(excludeId)),
+    ) || null
+  );
+}
+function hideProductNameSuggestions() {
+  const input = document.getElementById("name");
+  const list = document.getElementById("productNameSuggestions");
+  list.hidden = true;
+  list.replaceChildren();
+  input.setAttribute("aria-expanded", "false");
+  input.removeAttribute("aria-activedescendant");
+  productSuggestionIndex = -1;
+}
+function updateProductNameSuggestions() {
+  const input = document.getElementById("name");
+  const list = document.getElementById("productNameSuggestions");
+  const feedback = document.getElementById("productNameFeedback");
+  const duplicate = findProductNameDuplicate(input.value);
+  const query = normalizeProductName(input.value);
+  const matches = query
+    ? products
+        .filter(
+          (product) =>
+            (editingProductId === null ||
+              Number(product.id) !== Number(editingProductId)) &&
+            normalizeProductName(product.name).includes(query),
+        )
+        .sort((a, b) => {
+          const aExact = normalizeProductName(a.name) === query;
+          const bExact = normalizeProductName(b.name) === query;
+          return aExact === bExact
+            ? String(a.name).localeCompare(String(b.name), "th")
+            : aExact
+              ? -1
+              : 1;
+        })
+        .slice(0, 8)
+    : [];
+  list.replaceChildren();
+  matches.forEach((product, index) => {
+    const option = document.createElement("button");
+    option.type = "button";
+    option.id = "product-name-option-" + index;
+    option.className = "product-suggestion";
+    option.setAttribute("role", "option");
+    option.setAttribute("aria-selected", "false");
+    option.dataset.productId = String(product.id);
+    const name = document.createElement("span");
+    name.textContent = product.name;
+    const price = document.createElement("small");
+    price.textContent = "฿" + Number(product.price).toLocaleString("th-TH");
+    option.append(name, price);
+    list.append(option);
+  });
+  list.hidden = matches.length === 0;
+  input.setAttribute("aria-expanded", String(matches.length > 0));
+  input.removeAttribute("aria-activedescendant");
+  productSuggestionIndex = -1;
+  feedback.classList.toggle("is-duplicate", Boolean(duplicate));
+  feedback.textContent = duplicate
+    ? "มีสินค้าชื่อนี้แล้ว แตะรายการด้านบนเพื่อแก้ไข"
+    : matches.length
+      ? "พบสินค้าเดิม แตะเพื่อแก้ไข หรือพิมพ์ชื่อใหม่"
+      : "";
+  document.getElementById("saveProductBtn").disabled =
+    photosPending > 0 || savingProduct || Boolean(duplicate);
+}
+function chooseProductNameSuggestion(productId) {
+  hideProductNameSuggestions();
+  editProduct(Number(productId));
+}
+document
+  .getElementById("name")
+  .addEventListener("input", updateProductNameSuggestions);
+document
+  .getElementById("name")
+  .addEventListener("focus", updateProductNameSuggestions);
+document.getElementById("name").addEventListener("keydown", (event) => {
+  const options = [
+    ...document.querySelectorAll("#productNameSuggestions [data-product-id]"),
+  ];
+  if (event.key === "Escape") {
+    hideProductNameSuggestions();
+    return;
+  }
+  if (!options.length) return;
+  if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+    event.preventDefault();
+    const step = event.key === "ArrowDown" ? 1 : -1;
+    productSuggestionIndex =
+      (productSuggestionIndex + step + options.length) % options.length;
+    options.forEach((option, index) =>
+      option.setAttribute(
+        "aria-selected",
+        String(index === productSuggestionIndex),
+      ),
+    );
+    event.currentTarget.setAttribute(
+      "aria-activedescendant",
+      options[productSuggestionIndex].id,
+    );
+  } else if (event.key === "Enter" && productSuggestionIndex >= 0) {
+    event.preventDefault();
+    chooseProductNameSuggestion(
+      options[productSuggestionIndex].dataset.productId,
+    );
+  }
+});
+document
+  .getElementById("productNameSuggestions")
+  .addEventListener("click", (event) => {
+    const option = event.target.closest("[data-product-id]");
+    if (option) chooseProductNameSuggestion(option.dataset.productId);
+  });
+document.addEventListener("click", (event) => {
+  const field = document.querySelector(".product-name-field");
+  if (field && !field.contains(event.target)) hideProductNameSuggestions();
+});
 function removeProductPhoto(index) {
   if (savingProduct) return;
   productPhotoItems.splice(index, 1);
@@ -697,6 +804,12 @@ function removeProductPhoto(index) {
 async function addProduct() {
   if (!canManage() || savingProduct || photosPending) return;
   const name = document.getElementById("name").value.trim();
+  const duplicate = findProductNameDuplicate(name);
+  if (duplicate) {
+    updateProductNameSuggestions();
+    toast('มีสินค้า "' + duplicate.name + '" อยู่แล้ว แตะรายการเดิมเพื่อแก้ไข');
+    return;
+  }
   const priceText = document.getElementById("price").value.trim();
   const price = Number(priceText);
   if (
@@ -708,17 +821,6 @@ async function addProduct() {
     Math.abs(price * 100 - Math.round(price * 100)) > 0.00001
   ) {
     toast("กรอกชื่อและราคาให้ครบ ราคามีทศนิยมได้ไม่เกิน 2 ตำแหน่ง");
-    return;
-  }
-  const duplicate = products.find(
-    (p) =>
-      Number(p.id) !== Number(editingProductId) &&
-      String(p.name).trim().toLocaleLowerCase("th") ===
-        name.toLocaleLowerCase("th"),
-  );
-  if (duplicate) {
-    toast("มีสินค้าชื่อนี้แล้ว ให้แตะชื่อสินค้านั้นเพื่อแก้ไขแทนการเพิ่มใหม่");
-    renderNameSuggestions();
     return;
   }
   const version = photoDraftVersion;
@@ -762,15 +864,20 @@ async function addProduct() {
     toast(wasEditing ? "ฐานข้อมูลบันทึกการแก้ไขแล้ว" : "ฐานข้อมูลบันทึกสินค้าแล้ว");
   } catch (error) {
     console.error(error);
-    toast(
-      error?.message?.includes("product changed") ||
-        error?.message?.includes("product not found")
-        ? "สินค้านี้ถูกแก้หรือลบจากอีกเครื่อง กรุณาเปิดแก้ไขใหม่"
-        : "บันทึกสินค้าไม่สำเร็จ เก็บแบบร่างไว้แล้ว กรุณาลองอีกครั้ง",
-    );
+    if (error?.code === "23505") {
+      updateProductNameSuggestions();
+      toast("มีสินค้าชื่อนี้แล้ว กรุณาเลือกสินค้าเดิมเพื่อแก้ไข");
+    } else {
+      toast(
+        error?.message?.includes("product changed") ||
+          error?.message?.includes("product not found")
+          ? "สินค้านี้ถูกแก้หรือลบจากอีกเครื่อง กรุณาเปิดแก้ไขใหม่"
+          : "บันทึกสินค้าไม่สำเร็จ เก็บแบบร่างไว้แล้ว กรุณาลองอีกครั้ง",
+      );
+    }
   } finally {
     savingProduct = false;
-    button.disabled = photosPending > 0;
+    updateProductNameSuggestions();
   }
 }
 function editProduct(id) {
@@ -782,6 +889,7 @@ function editProduct(id) {
   editingRevision = p.revision || 1;
   productSaveRequest = null;
   document.getElementById("name").value = p.name;
+  hideProductNameSuggestions();
   document.getElementById("price").value = p.price;
   document.getElementById("detail").value = p.detail || "";
   productPhotoItems = (p.images?.length ? p.images : p.img ? [p.img] : []).map(
@@ -791,6 +899,7 @@ function editProduct(id) {
   document.getElementById("productFormTitle").textContent = "แก้ไขสินค้า";
   document.getElementById("saveProductBtn").textContent = "บันทึกการแก้ไข";
   document.getElementById("cancelEditBtn").style.display = "";
+  updateProductNameSuggestions();
   document
     .getElementById("manageView")
     .scrollIntoView({ behavior: "smooth", block: "start" });
@@ -803,7 +912,6 @@ function cancelEdit(force = false) {
   productSaveRequest = null;
   editingRevision = null;
   document.getElementById("name").value = "";
-  renderNameSuggestions();
   document.getElementById("price").value = "";
   document.getElementById("detail").value = "";
   document.getElementById("photo").value = "";
@@ -813,6 +921,8 @@ function cancelEdit(force = false) {
   document.getElementById("productFormTitle").textContent = "เพิ่มสินค้าและราคา";
   document.getElementById("saveProductBtn").textContent = "บันทึกสินค้า";
   document.getElementById("cancelEditBtn").style.display = "none";
+  hideProductNameSuggestions();
+  updateProductNameSuggestions();
 }
 async function removeProduct(id) {
   if (!window.confirm("ยืนยันลบรายการที่เลือกหรือไม่?")) return;
