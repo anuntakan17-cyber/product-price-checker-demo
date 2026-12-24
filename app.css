@@ -576,6 +576,20 @@ button {
 .debt-group summary .row {
   margin: 0;
 }
+.debt-share-button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  min-height: 44px;
+  margin: 8px 0 0 auto;
+  padding: 0;
+}
+.debt-share-button svg {
+  width: 20px;
+  height: 20px;
+}
 .debt-sales {
   display: grid;
   gap: 8px;
