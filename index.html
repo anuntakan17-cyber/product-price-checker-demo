@@ -22,7 +22,7 @@
       type="image/png"
     />
     <link rel="apple-touch-icon" href="./icons/icon-192.png" sizes="192x192" />
-    <link rel="stylesheet" href="./app.css?v=20261221-product-name-1" />
+    <link rel="stylesheet" href="./app.css?v=20261224-share-1" />
   </head>
   <body>
     <main class="app">
@@ -786,6 +786,35 @@
           </section>
         </div>
       </section>
+      <div
+        id="shareDebtModal"
+        class="login-modal"
+        style="display: none"
+        onclick="if (event.target === this) closeShareDebtModal();"
+      >
+        <section class="login-dialog checkout-dialog share-dialog">
+          <div class="row">
+            <div>
+              <h2>แชร์รายการ</h2>
+              <p class="sub">ภาพรายการค้างพร้อม QR ชำระเงิน ส่งให้ลูกค้าได้เลย</p>
+            </div>
+            <button class="ghost" onclick="closeShareDebtModal()">ปิด</button>
+          </div>
+          <img
+            id="shareDebtImage"
+            class="share-debt-image"
+            alt="ภาพรายการค้างชำระพร้อม QR ชำระเงิน"
+          />
+          <div class="share-debt-actions">
+            <button class="primary" onclick="shareDebtImageFile()">แชร์</button
+            ><button class="soft" onclick="downloadDebtShareImage()">
+              ดาวน์โหลดรูป</button
+            ><button class="ghost" onclick="copyDebtShareText()">
+              คัดลอกข้อความ
+            </button>
+          </div>
+        </section>
+      </div>
       <div id="toast" role="status" aria-live="polite"></div>
     </main>
     <script>
@@ -797,6 +826,6 @@
         });
       }
     </script>
-    <script type="module" src="./bootstrap.js?v=20261221-product-name-1"></script>
+    <script type="module" src="./bootstrap.js?v=20261224-share-1"></script>
   </body>
 </html>

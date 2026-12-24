@@ -1336,29 +1336,13 @@ async function loadDebts() {
     groups
       .map((g, gi) => {
         let balance = g.balance;
+        let unpaidIds = g.sales
+          .filter((d) => Number(d.amount_paid) < Number(d.total_amount))
+          .map((d) => d.id)
+          .join(",");
         return `<details class="debt-group" data-customer-name="${safe(g.name.toLocaleLowerCase("th"))}"><summary><div class="row"><strong>${safe(g.name)} · ${g.sales.length} รายการ</strong><strong class="debt-balance">ค้าง ฿${balance.toLocaleString()}</strong></div><small>ยอดรวม ฿${g.total.toLocaleString()} · จ่ายแล้ว ฿${g.paid.toLocaleString()} · แตะเพื่อดูรายละเอียด</small></summary>${
           balance > 0
-            ? `<div style="padding:0 14px 12px"><div class="debt-pay group-payment"><input id="group-pay-${gi}" type="number" min="0.01" max="${balance}" step="0.01" placeholder="ยอดที่รับชำระบางส่วน"><div class="debt-pay-actions"><button class="soft" onclick="recordGroupPayment([${g.sales
-                .filter((d) => Number(d.amount_paid) < Number(d.total_amount))
-                .map((d) => d.id)
-                .join(
-                  ",",
-                )}],${balance},${gi})">รับเงินสดบางส่วน</button><button class="ghost" onclick="showDebtQr([${g.sales
-                .filter((d) => Number(d.amount_paid) < Number(d.total_amount))
-                .map((d) => d.id)
-                .join(
-                  ",",
-                )}],${balance},${gi},'partial')">QR บางส่วน</button></div></div><button class="soft" style="width:100%;margin-top:8px" onclick="recordFullCashPayment([${g.sales
-                .filter((d) => Number(d.amount_paid) < Number(d.total_amount))
-                .map((d) => d.id)
-                .join(
-                  ",",
-                )}],${balance},${gi})">รับเงินสดทั้งหมด ฿${balance.toLocaleString()}</button><button class="primary" style="width:100%;margin-top:8px" onclick="showDebtQr([${g.sales
-                .filter((d) => Number(d.amount_paid) < Number(d.total_amount))
-                .map((d) => d.id)
-                .join(
-                  ",",
-                )}],${balance},${gi},'full')">สร้าง QR ชำระทั้งหมด ฿${balance.toLocaleString()}</button></div>`
+            ? `<div style="padding:0 14px 12px"><button class="soft" style="width:100%" onclick="recordFullCashPayment([${unpaidIds}],${balance})">รับเงินสดทั้งหมด ฿${balance.toLocaleString()}</button><button class="primary" style="width:100%;margin-top:8px" onclick="showDebtQr([${unpaidIds}],${balance})">สร้าง QR ชำระทั้งหมด ฿${balance.toLocaleString()}</button><button class="ghost" style="width:100%;margin-top:8px" onclick="shareDebtGroup(${gi})">แชร์รายการ</button></div>`
             : ""
         }<div class="debt-sales">${g.sales
           .map((d) => {
@@ -1539,14 +1523,11 @@ async function showCartQr() {
     toast("สร้าง QR ไม่สำเร็จ ตรวจอินเทอร์เน็ตแล้วลองอีกครั้ง");
   }
 }
-async function showDebtQr(ids, balance, groupIndex, mode) {
+async function showDebtQr(ids, balance) {
   if (!canManage() || !ids.length) return;
-  let amount =
-    mode === "full"
-      ? Number(balance)
-      : Number(document.getElementById("group-pay-" + groupIndex)?.value);
-  if (!Number.isFinite(amount) || amount <= 0 || amount > Number(balance)) {
-    toast("กรอกยอดบางส่วนให้มากกว่า 0 และไม่เกินยอดค้าง");
+  let amount = Number(balance);
+  if (!Number.isFinite(amount) || amount <= 0) {
+    toast("ยอดค้างไม่ถูกต้อง");
     return;
   }
   try {
@@ -1562,12 +1543,7 @@ async function showDebtQr(ids, balance, groupIndex, mode) {
         maximumFractionDigits: 2,
       });
     resetPaymentSlip();
-    window.pendingQrPayment = {
-      ids,
-      balance: Number(balance),
-      amount,
-      groupIndex,
-    };
+    window.pendingQrPayment = { ids, balance: amount, amount };
     document.getElementById("paymentQrModal").style.display = "flex";
   } catch (e) {
     console.error(e);
@@ -1578,6 +1554,277 @@ function closePaymentQr() {
   document.getElementById("paymentQrModal").style.display = "none";
   window.pendingQrPayment = null;
   resetPaymentSlip();
+}
+
+const SHARE_PAYEE = "กรุงไทย · สุดสุดา ดีบาง";
+const SHARE_PROMPTPAY = "063-516-0908";
+function debtShareSales(group) {
+  return (group.sales || []).map((d) => ({
+    date: new Date(d.created_at).toLocaleDateString("th-TH"),
+    dueDate: d.due_date || "ไม่ระบุ",
+    items: (Array.isArray(d.items) ? d.items : []).map((i) => ({
+      name: String(i.name ?? ""),
+      qty: Number(i.qty || 1),
+      line: Number(
+        i.line_total ?? Number(i.price || i.unit_price) * Number(i.qty || 1),
+      ),
+    })),
+    total: Number(d.total_amount),
+    paid: Number(d.amount_paid),
+    due: Math.max(0, Number(d.total_amount) - Number(d.amount_paid)),
+  }));
+}
+function debtShareText(group) {
+  let lines = [`รายการค้างชำระ · ${group.name}`, ""];
+  for (const s of debtShareSales(group)) {
+    lines.push(`${s.date} · นัด ${s.dueDate}`);
+    for (const i of s.items)
+      lines.push(`  ${i.name} × ${i.qty} = ${walletMoney(i.line)}`);
+    lines.push(
+      `  ยอดครั้งนี้ ${walletMoney(s.total)} · จ่ายแล้ว ${walletMoney(s.paid)} · ค้าง ${walletMoney(s.due)}`,
+    );
+    lines.push("");
+  }
+  lines.push(`ยอดค้างทั้งหมด ${walletMoney(group.balance)}`);
+  lines.push(`ชำระผ่าน PromptPay ${SHARE_PROMPTPAY} (${SHARE_PAYEE})`);
+  lines.push("สแกน QR ที่แนบเพื่อชำระตามยอดค้าง");
+  return lines.join("\n");
+}
+function drawRoundedBox(ctx, x, y, width, height, radius, fill, stroke) {
+  ctx.beginPath();
+  ctx.moveTo(x + radius, y);
+  ctx.arcTo(x + width, y, x + width, y + height, radius);
+  ctx.arcTo(x + width, y + height, x, y + height, radius);
+  ctx.arcTo(x, y + height, x, y, radius);
+  ctx.arcTo(x, y, x + width, y, radius);
+  ctx.closePath();
+  ctx.fillStyle = fill;
+  ctx.fill();
+  if (stroke) {
+    ctx.strokeStyle = stroke;
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+  }
+}
+function drawFittedText(ctx, text, x, y, maxWidth) {
+  if (ctx.measureText(text).width <= maxWidth) {
+    ctx.fillText(text, x, y);
+    return;
+  }
+  let cut = text;
+  while (cut.length > 1 && ctx.measureText(cut + "…").width > maxWidth)
+    cut = cut.slice(0, -1);
+  ctx.fillText(cut + "…", x, y);
+}
+async function debtShareImage(group) {
+  await loadQrGenerator();
+  const amount = Number(group.balance);
+  const qr = window.qrcode(0, "M");
+  qr.addData(promptPayPayload(amount));
+  qr.make();
+  const sales = debtShareSales(group);
+  const width = 720,
+    pad = 32,
+    scale = 2,
+    itemLine = 30,
+    saleGap = 14,
+    qrBoxHeight = 390;
+  const font = '"Noto Sans Thai", "Leelawadee UI", system-ui, sans-serif';
+  let bodyHeight = 0;
+  for (const s of sales)
+    bodyHeight += 48 + Math.max(1, s.items.length) * itemLine + 34 + saleGap;
+  const height = 148 + 24 + bodyHeight + 96 + qrBoxHeight + 40;
+  const canvas = document.createElement("canvas");
+  canvas.width = width * scale;
+  canvas.height = height * scale;
+  const ctx = canvas.getContext("2d");
+  ctx.scale(scale, scale);
+  ctx.fillStyle = "#f2f7f4";
+  ctx.fillRect(0, 0, width, height);
+  ctx.fillStyle = "#176b4b";
+  ctx.fillRect(0, 0, width, 126);
+  ctx.fillStyle = "#d9f2e4";
+  ctx.font = `600 17px ${font}`;
+  ctx.fillText("ใบแจ้งรายการค้างชำระ", pad, 38);
+  ctx.fillStyle = "#ffffff";
+  ctx.font = `700 30px ${font}`;
+  drawFittedText(ctx, group.name, pad, 78, width - pad * 2);
+  ctx.font = `400 15px ${font}`;
+  ctx.fillStyle = "#d9f2e4";
+  ctx.fillText(
+    `ออกเมื่อ ${new Date().toLocaleDateString("th-TH")} · PromptPay ${SHARE_PROMPTPAY}`,
+    pad,
+    106,
+  );
+  let y = 148;
+  ctx.textBaseline = "alphabetic";
+  for (const s of sales) {
+    const cardHeight = 48 + Math.max(1, s.items.length) * itemLine + 34;
+    drawRoundedBox(ctx, pad, y, width - pad * 2, cardHeight, 16, "#ffffff", "#dce8df");
+    ctx.font = `600 17px ${font}`;
+    ctx.fillStyle = "#21382c";
+    drawFittedText(
+      ctx,
+      `${s.date} · นัด ${s.dueDate}`,
+      pad + 18,
+      y + 32,
+      width - pad * 2 - 160,
+    );
+    ctx.textAlign = "right";
+    ctx.fillStyle = "#176b4b";
+    ctx.fillText(`ค้าง ${walletMoney(s.due)}`, width - pad - 18, y + 32);
+    ctx.textAlign = "left";
+    ctx.font = `400 16px ${font}`;
+    ctx.fillStyle = "#40564a";
+    let lineY = y + 64;
+    if (!s.items.length) {
+      drawFittedText(ctx, "ไม่มีรายการสินค้า", pad + 30, lineY, width - pad * 2 - 60);
+      lineY += itemLine;
+    } else {
+      for (const i of s.items) {
+        drawFittedText(
+          ctx,
+          `${i.name} × ${i.qty} = ${walletMoney(i.line)}`,
+          pad + 30,
+          lineY,
+          width - pad * 2 - 60,
+        );
+        lineY += itemLine;
+      }
+    }
+    ctx.font = `400 14px ${font}`;
+    ctx.fillStyle = "#53655b";
+    ctx.fillText(
+      `ยอดครั้งนี้ ${walletMoney(s.total)} · จ่ายแล้ว ${walletMoney(s.paid)}`,
+      pad + 18,
+      y + cardHeight - 14,
+    );
+    y += cardHeight + saleGap;
+  }
+  drawRoundedBox(ctx, pad, y, width - pad * 2, 76, 16, "#e1f2e8", "#b9dbc7");
+  ctx.font = `600 17px ${font}`;
+  ctx.fillStyle = "#21382c";
+  ctx.fillText("ยอดค้างทั้งหมด", pad + 20, y + 45);
+  ctx.textAlign = "right";
+  ctx.font = `800 30px ${font}`;
+  ctx.fillStyle = "#176b4b";
+  ctx.fillText(walletMoney(amount), width - pad - 20, y + 50);
+  ctx.textAlign = "left";
+  y += 96;
+  drawRoundedBox(ctx, pad, y, width - pad * 2, qrBoxHeight, 18, "#ffffff", "#dce8df");
+  const modules = qr.getModuleCount();
+  const cell = Math.max(4, Math.floor(256 / modules));
+  const qrPixels = modules * cell;
+  const qrX = Math.round((width - qrPixels) / 2);
+  const qrY = y + 18;
+  ctx.fillStyle = "#ffffff";
+  ctx.fillRect(qrX - 12, qrY - 12, qrPixels + 24, qrPixels + 24);
+  ctx.fillStyle = "#000000";
+  for (let row = 0; row < modules; row++)
+    for (let col = 0; col < modules; col++)
+      if (qr.isDark(row, col))
+        ctx.fillRect(qrX + col * cell, qrY + row * cell, cell, cell);
+  ctx.textAlign = "center";
+  ctx.font = `700 18px ${font}`;
+  ctx.fillStyle = "#176b4b";
+  ctx.fillText(`สแกนชำระ ${walletMoney(amount)}`, width / 2, qrY + qrPixels + 40);
+  ctx.font = `600 16px ${font}`;
+  ctx.fillStyle = "#21382c";
+  ctx.fillText(SHARE_PAYEE, width / 2, qrY + qrPixels + 68);
+  ctx.font = `400 14px ${font}`;
+  ctx.fillStyle = "#53655b";
+  ctx.fillText(`PromptPay ${SHARE_PROMPTPAY} · ตรวจยอดก่อนยืนยัน`, width / 2, qrY + qrPixels + 92);
+  ctx.textAlign = "left";
+  return canvas.toDataURL("image/png");
+}
+async function shareDebtGroup(gi) {
+  if (!canManage()) return;
+  const group = core.debts(debtRows)[gi];
+  if (!group || Number(group.balance) <= 0) {
+    toast("ไม่มีรายการค้างสำหรับกลุ่มนี้");
+    return;
+  }
+  try {
+    const dataUrl = await debtShareImage(group);
+    const date = new Date().toISOString().slice(0, 10);
+    window.shareDebtPayload = {
+      title: `รายการค้างชำระ · ${group.name}`,
+      text: debtShareText(group),
+      dataUrl,
+      fileName: `${String(group.name).replace(/[\\/:*?"<>|]/g, "")}-รายการค้าง-${date}.png`,
+    };
+    document.getElementById("shareDebtImage").src = dataUrl;
+    document.getElementById("shareDebtModal").style.display = "flex";
+  } catch (error) {
+    console.error(error);
+    toast("สร้างภาพแชร์ไม่สำเร็จ กรุณาลองอีกครั้ง");
+  }
+}
+function closeShareDebtModal() {
+  document.getElementById("shareDebtModal").style.display = "none";
+}
+function debtShareFile(dataUrl, fileName) {
+  const binary = atob(dataUrl.split(",")[1]);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+  return new File([bytes], fileName, { type: "image/png" });
+}
+async function copyDebtShareText() {
+  const payload = window.shareDebtPayload;
+  if (!payload) return;
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(payload.text);
+    } else {
+      const area = document.createElement("textarea");
+      area.value = payload.text;
+      area.style.position = "fixed";
+      area.style.opacity = "0";
+      document.body.appendChild(area);
+      area.select();
+      if (!document.execCommand("copy")) throw new Error("copy failed");
+      area.remove();
+    }
+    toast("คัดลอกข้อความรายการแล้ว");
+  } catch (error) {
+    toast("คัดลอกไม่ได้ กรุณาดาวน์โหลดรูปแทน");
+  }
+}
+function downloadDebtShareImage() {
+  const payload = window.shareDebtPayload;
+  if (!payload) return;
+  const link = document.createElement("a");
+  link.href = payload.dataUrl;
+  link.download = payload.fileName;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+}
+async function shareDebtImageFile() {
+  const payload = window.shareDebtPayload;
+  if (!payload) return;
+  try {
+    const file = debtShareFile(payload.dataUrl, payload.fileName);
+    if (navigator.canShare?.({ files: [file] })) {
+      await navigator.share({
+        title: payload.title,
+        text: payload.text,
+        files: [file],
+      });
+      return;
+    }
+    if (navigator.share) {
+      await navigator.share({ title: payload.title, text: payload.text });
+      return;
+    }
+    await copyDebtShareText();
+    toast("อุปกรณ์นี้แชร์รูปไม่ได้ คัดลอกข้อความให้แล้ว ดาวน์โหลดรูปเพื่อส่งต่อ");
+  } catch (error) {
+    if (error?.name !== "AbortError") {
+      console.error(error);
+      toast("แชร์ไม่สำเร็จ ลองดาวน์โหลดรูปแล้วส่งแทน");
+    }
+  }
 }
 async function handleQrConfirmation() {
   let p = window.pendingQrPayment;
@@ -1624,10 +1871,7 @@ async function handleQrConfirmation() {
     if (await completeCashSale("qr", p.snapshot)) closePaymentQr();
     return;
   }
-  let input = document.getElementById("group-pay-" + p.groupIndex);
-  if (input) input.value = String(p.amount);
-  let saved = await recordGroupPayment(p.ids, p.balance, p.groupIndex, "qr");
-  if (saved) closePaymentQr();
+  if (await submitDebtPayment(p.ids, Number(p.amount), "qr")) closePaymentQr();
 }
 let walletDirectoryTimer = null,
   walletTopupTimer = null,
@@ -2030,16 +2274,8 @@ async function completeWalletSale(sale, remainingMethod) {
     if (qrButton) qrButton.disabled = !selectedWalletForPayment;
   }
 }
-async function recordFullCashPayment(ids, balance, groupIndex) {
-  let input = document.getElementById("group-pay-" + groupIndex);
-  if (!input) return;
-  input.value = String(balance);
-  await recordGroupPayment(ids, balance, groupIndex);
-}
-async function recordGroupPayment(ids, balance, groupIndex, method = "cash") {
-  const input = document.getElementById("group-pay-" + groupIndex);
-  const amount = Number(input?.value);
-  return submitDebtPayment(ids, amount, method);
+async function recordFullCashPayment(ids, balance) {
+  await submitDebtPayment(ids, Number(balance), "cash");
 }
 async function recordPayment(id) {
   const input = document.getElementById("pay-" + id);

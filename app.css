@@ -1434,6 +1434,11 @@ button:active,.choose-photo:active { transform:scale(.98); }
 .qr-dialog .payment-qr { min-height: 250px; margin: 14px auto; border: 1px solid var(--line); border-radius: 18px; background: #f8fbf8; }
 .qr-dialog .qr-payee { padding: 11px 14px; border: 1px solid var(--line); border-radius: 14px; background: #fbfdfb; }
 .qr-dialog .qr-amount { padding: 8px; border-radius: 14px; background: var(--mint); }
+.share-dialog h2::before { content: "↗"; }
+.share-debt-image { display: block; width: 100%; max-height: 58dvh; object-fit: contain; border: 1px solid var(--line); border-radius: 14px; background: #f2f7f4; }
+.share-debt-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 12px; }
+.share-debt-actions button:first-child { grid-column: 1/-1; min-height: 52px; }
+.share-debt-actions button:not(:first-child) { min-height: 46px; font-size: 14px; }
 @keyframes checkout-dialog-in { from { opacity: 0; transform: translateY(10px) scale(0.985); } to { opacity: 1; transform: translateY(0) scale(1); } }
 @media (max-width: 520px) { .checkout-dialog { width: 100%; padding: 20px 16px; border-radius: 21px; } .checkout-dialog h2 { font-size: 18px; } .payment-method-actions { gap: 9px; } .payment-method-actions button { min-height: 64px; padding: 9px 6px; font-size: 15px; } .qr-dialog .payment-qr { min-height: 215px; } }
 @media (prefers-reduced-motion: reduce) { .checkout-dialog { animation: none; } }
