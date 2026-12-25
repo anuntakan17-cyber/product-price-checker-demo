@@ -1817,3 +1817,64 @@ button:active,.choose-photo:active { transform:scale(.98); }
     font-size: 12px;
   }
 }
+
+/* Make the payment choices read as secondary and primary actions. */
+.debt-group > div[style*="padding:0 14px"] > button.soft,
+.debt-group > div[style*="padding:0 14px"] > button.primary {
+  min-height: 52px;
+  border: 1px solid transparent;
+  font-size: 15px;
+  font-weight: 750;
+  transition:
+    transform 140ms ease,
+    box-shadow 140ms ease,
+    background-color 140ms ease;
+}
+.debt-group > div[style*="padding:0 14px"] > button.soft {
+  border-color: #d7e9dc;
+  background: linear-gradient(180deg, #f2faf5, #e6f3ea);
+  color: #176b4b;
+  box-shadow: inset 0 1px 0 #fff;
+}
+.debt-group > div[style*="padding:0 14px"] > button.soft:hover {
+  background: #e4f2e9;
+  box-shadow: 0 3px 9px rgba(23, 107, 75, 0.1);
+}
+.debt-group > div[style*="padding:0 14px"] > button.primary {
+  background: linear-gradient(135deg, #1b8058, #126344);
+  box-shadow: 0 6px 14px rgba(23, 107, 75, 0.2);
+  letter-spacing: 0.01em;
+}
+.debt-group > div[style*="padding:0 14px"] > button.primary:hover {
+  box-shadow: 0 8px 18px rgba(23, 107, 75, 0.27);
+}
+.debt-group .debt-share-button {
+  width: 48px;
+  height: 48px;
+  min-height: 48px;
+  border: 1px solid #dce9df;
+  border-radius: 15px;
+  background: #f5f8f5;
+  color: #315342;
+  box-shadow: inset 0 1px 0 #fff;
+  transition:
+    transform 140ms ease,
+    background-color 140ms ease,
+    box-shadow 140ms ease;
+}
+.debt-group .debt-share-button:hover {
+  background: var(--mint);
+  box-shadow: 0 4px 10px rgba(23, 107, 75, 0.12);
+}
+.debt-group .debt-share-button:focus-visible {
+  outline: 3px solid #176b4b;
+  outline-offset: 3px;
+}
+@media (max-width: 390px) {
+  .debt-group > div[style*="padding:0 14px"] > button.soft,
+  .debt-group > div[style*="padding:0 14px"] > button.primary {
+    min-height: 50px;
+    padding: 11px 12px;
+    font-size: 14px;
+  }
+}
