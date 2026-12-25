@@ -1162,6 +1162,59 @@ async function completeCashSale(method = "cash", expectedSnapshot = null) {
     checkoutBusy = false;
   }
 }
+let splitParticipantCount = 2;
+function toggleCreditSplit(enabled) {
+  const panel = document.getElementById("creditSplitParticipants");
+  if (!panel) return;
+  panel.hidden = !enabled;
+  if (enabled) renderSplitParticipants();
+}
+function renderSplitParticipants() {
+  const panel = document.getElementById("creditSplitParticipants");
+  if (!panel) return;
+  panel.replaceChildren();
+  for (let index = 0; index < splitParticipantCount; index++) {
+    const row = document.createElement("div");
+    row.className = "split-credit-row";
+    const label = document.createElement("label");
+    label.className = "login-label";
+    label.textContent = `ผู้ร่วมซื้อคนที่ ${index + 1}`;
+    const input = document.createElement("input");
+    input.id = `creditParticipant-${index}`;
+    input.className = "login-input";
+    input.autocomplete = "off";
+    input.placeholder = `ชื่อผู้ร่วมซื้อคนที่ ${index + 1}`;
+    row.append(label, input);
+    if (splitParticipantCount > 2) {
+      const remove = document.createElement("button");
+      remove.type = "button";
+      remove.className = "ghost split-remove-button";
+      remove.textContent = "ลบคนนี้";
+      remove.onclick = () => {
+        splitParticipantCount--;
+        renderSplitParticipants();
+      };
+      row.appendChild(remove);
+    }
+    panel.appendChild(row);
+  }
+  if (splitParticipantCount < 4) {
+    const add = document.createElement("button");
+    add.type = "button";
+    add.className = "ghost";
+    add.textContent = "เพิ่มผู้ร่วมซื้อ";
+    add.onclick = () => {
+      splitParticipantCount++;
+      renderSplitParticipants();
+    };
+    panel.appendChild(add);
+  }
+}
+function splitParticipantNames() {
+  return Array.from({ length: splitParticipantCount }, (_, index) =>
+    document.getElementById(`creditParticipant-${index}`)?.value.trim() || "",
+  );
+}
 function openCreditForm() {
   if (checkoutBusy || walletPayBusy) return;
   if (!cart.length) {
@@ -1174,6 +1227,14 @@ function openCreditForm() {
   document.getElementById("creditName").value = "";
   document.getElementById("customerNameSuggestions").replaceChildren();
   document.getElementById("customerNameSuggestions").style.display = "none";
+  splitParticipantCount = 2;
+  const splitToggle = document.getElementById("creditSplitEnabled");
+  if (splitToggle) splitToggle.checked = false;
+  const splitPanel = document.getElementById("creditSplitParticipants");
+  if (splitPanel) {
+    splitPanel.hidden = true;
+    renderSplitParticipants();
+  }
   document.getElementById("creditPaid").value = "0";
   const today = new Date();
   document.getElementById("creditDue").value = [
@@ -1229,31 +1290,59 @@ async function saveCreditSale(confirmedQr = false) {
     toast("เชื่อมต่อฐานข้อมูลไม่ได้");
     return;
   }
-  const name = document.getElementById("creditName").value.trim();
+  const split = document.getElementById("creditSplitEnabled")?.checked === true;
+  const names = split ? splitParticipantNames() : [];
+  const name = split
+    ? names.join(" / ")
+    : document.getElementById("creditName").value.trim();
   const due = document.getElementById("creditDue").value;
   const total = core.cart(cart).total;
   const paid = Number(document.getElementById("creditPaid").value || 0);
   const method = document.getElementById("creditPaidMethod").value;
   if (!name || !due) {
-    toast("กรอกชื่อลูกค้าและวันที่คาดว่าจะจ่าย");
+    toast(split ? "กรอกชื่อผู้ร่วมซื้อและวันที่คาดว่าจะจ่าย" : "กรอกชื่อลูกค้าและวันที่คาดว่าจะจ่าย");
     return;
+  }
+  if (split) {
+    const normalized = names.map((value) => value.toLocaleLowerCase("th"));
+    if (
+      names.length < 2 ||
+      names.length > 4 ||
+      names.some((value) => value.length < 1 || value.length > 120) ||
+      new Set(normalized).size !== names.length
+    ) {
+      toast("กรอกชื่อผู้ร่วมซื้อ 2–4 คน และห้ามชื่อซ้ำ");
+      return;
+    }
+    if (paid > 0) {
+      toast("บิลหารต้องเริ่มเป็นรายการค้างเต็มจำนวน");
+      return;
+    }
   }
   if (!validMoney(paid) || paid > total || total <= 0) {
     toast("กรอกยอดจ่ายล่วงหน้าให้ถูกต้อง ทศนิยมไม่เกิน 2 ตำแหน่ง");
     return;
   }
-  const payload = {
-    p_customer_name: name,
-    p_due_date: due,
-    p_items: walletSaleItems(),
-    p_total: total,
-    p_paid: paid,
-    p_method: paid > 0 ? method : "none",
-  };
+  const payload = split
+    ? {
+        p_customer_name: name,
+        p_due_date: due,
+        p_items: walletSaleItems(),
+        p_total: total,
+        p_participants: names,
+      }
+    : {
+        p_customer_name: name,
+        p_due_date: due,
+        p_items: walletSaleItems(),
+        p_total: total,
+        p_paid: paid,
+        p_method: paid > 0 ? method : "none",
+      };
   const signature = JSON.stringify(payload);
   if (!creditAttempt || creditAttempt.signature !== signature)
     creditAttempt = { signature, id: newWalletRequestId() };
-  if (paid > 0 && method === "qr" && !confirmedQr) {
+  if (!split && paid > 0 && method === "qr" && !confirmedQr) {
     await openAmountQr(paid, { mode: "credit-initial", signature });
     return;
   }
@@ -1261,7 +1350,7 @@ async function saveCreditSale(confirmedQr = false) {
   const button = document.getElementById("saveCreditBtn");
   button.disabled = true;
   try {
-    const { error } = await reliableRpc("record_credit_sale", {
+    const { error } = await reliableRpc(split ? "record_split_credit_sale" : "record_credit_sale", {
       ...payload,
       p_request_id: creditAttempt.id,
     });
@@ -1348,7 +1437,22 @@ async function loadDebts() {
           .map((d) => {
             let items = Array.isArray(d.items) ? d.items : [],
               due = Math.max(0, Number(d.total_amount) - Number(d.amount_paid));
-            return `<article class="debt-sale"><div class="row"><strong>${new Date(d.created_at).toLocaleDateString("th-TH")} · นัด ${safe(d.due_date || "ไม่ระบุ")}</strong><strong>ค้าง ฿${due.toLocaleString()}</strong></div><div class="debt-items">${items.map((i, ix) => `<div class="debt-product-row"><span>${safe(i.name)} × ${Number(i.qty || 1)} = ฿${Number(i.line_total ?? Number(i.price || i.unit_price) * Number(i.qty || 1)).toLocaleString()}</span><button class="ghost" onclick="removeCreditItem('${d.id}',${ix})">ลบสินค้า</button></div>`).join("")}<br>ยอดครั้งนี้ ฿${Number(d.total_amount).toLocaleString()} · จ่ายแล้ว ฿${Number(d.amount_paid).toLocaleString()}</div>${due > 0 ? `<div class="debt-pay"><input id="pay-${d.id}" type="number" min="0.01" max="${due}" step="0.01" placeholder="ยอดที่รับชำระ"><button class="soft" onclick="recordPayment('${d.id}',${d.amount_paid},${d.total_amount})">บันทึกรับเงิน</button><button class="ghost" onclick="showSingleDebtQr('${d.id}')">สร้าง QR</button></div>` : "<small>ชำระครบแล้ว</small>"}</article>`;
+            const participants = Array.isArray(d.split_participants)
+              ? d.split_participants
+              : [];
+            const participantHtml = participants.length
+              ? `<div class="split-debt-members"><strong>ส่วนแบ่งรายคน</strong>${participants
+                  .map((participant, participantIndex) => {
+                    const memberDue = Math.max(
+                      0,
+                      Number(participant.share_amount) -
+                        Number(participant.amount_paid || 0),
+                    );
+                    return `<div class="split-debt-member"><span>${safe(participant.name)} · ฿${Number(participant.share_amount).toLocaleString()} · ค้าง ฿${memberDue.toLocaleString()}</span>${memberDue > 0 ? `<div class="debt-pay"><input id="split-pay-${d.id}-${participantIndex}" type="number" min="0.01" max="${memberDue}" step="0.01" placeholder="ยอดของคนนี้"><button class="soft" onclick="recordSplitPayment(${d.id},${participantIndex},${memberDue})">บันทึกรับเงิน</button></div>` : "<small>ชำระครบแล้ว</small>"}</div>`;
+                  })
+                  .join("")}</div>`
+              : "";
+            return `<article class="debt-sale"><div class="row"><strong>${new Date(d.created_at).toLocaleDateString("th-TH")} · นัด ${safe(d.due_date || "ไม่ระบุ")}</strong><strong>ค้าง ฿${due.toLocaleString()}</strong></div><div class="debt-items">${items.map((i, ix) => `<div class="debt-product-row"><span>${safe(i.name)} × ${Number(i.qty || 1)} = ฿${Number(i.line_total ?? Number(i.price || i.unit_price) * Number(i.qty || 1)).toLocaleString()}</span>${participants.length ? "<small>บิลหาร: ลบสินค้าไม่ได้</small>" : `<button class="ghost" onclick="removeCreditItem('${d.id}',${ix})">ลบสินค้า</button>`}</div>`).join("")}<br>ยอดครั้งนี้ ฿${Number(d.total_amount).toLocaleString()} · จ่ายแล้ว ฿${Number(d.amount_paid).toLocaleString()}</div>${participantHtml}${!participants.length && due > 0 ? `<div class="debt-pay"><input id="pay-${d.id}" type="number" min="0.01" max="${due}" step="0.01" placeholder="ยอดที่รับชำระ"><button class="soft" onclick="recordPayment('${d.id}',${d.amount_paid},${d.total_amount})">บันทึกรับเงิน</button><button class="ghost" onclick="showSingleDebtQr('${d.id}')">สร้าง QR</button></div>` : !participants.length ? "<small>ชำระครบแล้ว</small>" : ""}</article>`;
           })
           .join("")}</div></details>`;
       })
@@ -2281,6 +2385,35 @@ async function recordPayment(id) {
   const input = document.getElementById("pay-" + id);
   await submitDebtPayment([id], Number(input?.value), "cash");
 }
+async function recordSplitPayment(id, participantIndex, maxAmount) {
+  const input = document.getElementById(
+    `split-pay-${id}-${participantIndex}`,
+  );
+  const amount = Number(input?.value);
+  if (!validMoney(amount) || amount <= 0 || amount > Number(maxAmount)) {
+    toast("กรอกยอดรับชำระของสมาชิกให้ถูกต้อง");
+    return;
+  }
+  if (debtPaymentBusy || !canManage()) return;
+  debtPaymentBusy = true;
+  try {
+    const { error } = await reliableRpc("receive_split_credit_payment", {
+      p_sale_id: id,
+      p_participant_index: participantIndex,
+      p_amount: amount,
+      p_method: "cash",
+      p_request_id: newWalletRequestId(),
+    });
+    if (error) throw error;
+    await loadDebts();
+    toast("บันทึกรับชำระสมาชิกแล้ว");
+  } catch (error) {
+    console.error(error);
+    toast(paymentError(error));
+  } finally {
+    debtPaymentBusy = false;
+  }
+}
 async function toggleCamera() {
   if (stream) {
     stopCamera();
@@ -2853,7 +2986,7 @@ function transactionSignature(operation, args) {
 function transactionUsesQr(operation, args) {
   return (
     (args.p_method === "qr" && operation !== "record_credit_sale") ||
-    (operation === "record_credit_sale" &&
+    (["record_credit_sale", "record_split_credit_sale"].includes(operation) &&
       args.p_paid > 0 &&
       args.p_method === "qr") ||
     args.p_payment_method === "qr" ||
@@ -2975,6 +3108,7 @@ async function recoverPendingPayment() {
       [
         "record_shop_sale",
         "record_credit_sale",
+        "record_split_credit_sale",
         "complete_customer_wallet_sale",
       ].includes(pending.operation)
     ) {

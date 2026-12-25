@@ -22,7 +22,7 @@
       type="image/png"
     />
     <link rel="apple-touch-icon" href="./icons/icon-192.png" sizes="192x192" />
-    <link rel="stylesheet" href="./app.css?v=20261224-share-icon-1" />
+    <link rel="stylesheet" href="./app.css?v=20261225-split-credit-1" />
   </head>
   <body>
     <main class="app">
@@ -535,14 +535,19 @@
             oninput="searchCustomerNames(this.value)"
             placeholder="พิมพ์ชื่อลูกค้าเพื่อค้นหาชื่อเดิม"
           />
-          <div
-            id="customerNameSuggestions"
-            class="customer-suggestions"
-            role="listbox"
-            style="display: none"
-          ></div>
-          <label class="login-label" for="creditDue" style="margin-top: 10px"
-            >วันที่คาดว่าจะจ่าย</label
+           <div
+             id="customerNameSuggestions"
+             class="customer-suggestions"
+             role="listbox"
+             style="display: none"
+           ></div>
+           <label class="split-credit-toggle">
+             <input id="creditSplitEnabled" type="checkbox" onchange="toggleCreditSplit(this.checked)" />
+             <span>หารเท่ากันเป็นกลุ่ม</span>
+           </label>
+           <div id="creditSplitParticipants" class="split-credit-participants" hidden></div>
+           <label class="login-label" for="creditDue" style="margin-top: 10px"
+             >วันที่คาดว่าจะจ่าย</label
           ><input id="creditDue" class="login-input" type="date" /><label
             class="login-label"
             for="creditPaid"
@@ -826,6 +831,6 @@
         });
       }
     </script>
-    <script type="module" src="./bootstrap.js?v=20261224-share-icon-1"></script>
+    <script type="module" src="./bootstrap.js?v=20261225-split-credit-1"></script>
   </body>
 </html>

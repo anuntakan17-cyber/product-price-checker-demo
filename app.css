@@ -1027,6 +1027,53 @@ button {
 .debt-pay-actions button {
   min-height: 44px;
 }
+.split-credit-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+  color: var(--green);
+  font-weight: 700;
+}
+.split-credit-toggle input {
+  width: 18px;
+  height: 18px;
+}
+.split-credit-participants {
+  display: grid;
+  gap: 8px;
+  margin-top: 8px;
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: #f7fbf8;
+}
+.split-credit-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: end;
+}
+.split-remove-button {
+  min-height: 42px;
+}
+.split-debt-members {
+  display: grid;
+  gap: 8px;
+  margin-top: 10px;
+  padding: 10px;
+  border-radius: 12px;
+  background: #f4faf6;
+}
+.split-debt-member {
+  display: grid;
+  gap: 4px;
+  padding-top: 6px;
+  border-top: 1px solid var(--line);
+}
+.split-debt-member .debt-pay {
+  margin-top: 2px;
+}
 @media (max-width: 760px) {
   #walletView .sale-actions {
     display: grid !important;
