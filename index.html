@@ -22,7 +22,7 @@
       type="image/png"
     />
     <link rel="apple-touch-icon" href="./icons/icon-192.png" sizes="192x192" />
-    <link rel="stylesheet" href="./app.css?v=20261225-debt-buttons-row-1" />
+    <link rel="stylesheet" href="./app.css?v=20261225-dashboard-1" />
   </head>
   <body>
     <main class="app">
@@ -76,6 +76,12 @@
                 onclick="showView('history')"
               >
                 ประวัติการชำระ</button
+              ><button
+                id="dashboardTab"
+                style="display: none"
+                onclick="showView('dashboard')"
+              >
+                แดชบอร์ด</button
               ><button
                 id="staffTab"
                 style="display: none"
@@ -809,6 +815,19 @@
           </section>
         </div>
       </section>
+      <section id="dashboardView" class="debt-view">
+        <div class="card">
+          <div class="row">
+            <div>
+              <h2>แดชบอร์ดภาพรวม</h2>
+              <p class="sub">ยอดขาย รายการค้างชำระ และเครดิตลูกค้าในภาพรวม</p>
+            </div>
+            <button class="ghost" onclick="renderDashboard()">รีเฟรช</button>
+          </div>
+          <div id="dashboardStats" class="stats-grid"></div>
+          <p id="dashboardNote" class="sub" style="margin-top: 10px"></p>
+        </div>
+      </section>
       <div
         id="shareDebtModal"
         class="login-modal"
@@ -849,6 +868,6 @@
         });
       }
     </script>
-    <script type="module" src="./bootstrap.js?v=20261225-debt-buttons-row-1"></script>
+    <script type="module" src="./bootstrap.js?v=20261225-dashboard-1"></script>
   </body>
 </html>

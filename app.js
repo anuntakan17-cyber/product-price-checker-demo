@@ -242,6 +242,7 @@ async function handleSession(session) {
   document.getElementById("debtTab").style.display = "none";
   document.getElementById("historyTab").style.display = "none";
   document.getElementById("walletTab").style.display = "none";
+  document.getElementById("dashboardTab").style.display = "none";
   document.getElementById("walletPayBtn").style.display = "none";
   document.getElementById("importLocalBtn").style.display = "none";
   if (cloudChannel) {
@@ -270,6 +271,7 @@ async function handleSession(session) {
       document.getElementById("debtTab").style.display = "";
       document.getElementById("historyTab").style.display = "";
       document.getElementById("walletTab").style.display = "";
+      document.getElementById("dashboardTab").style.display = "";
       document.getElementById("walletPayBtn").style.display = "";
       if (cloudRole === "owner") await renderStaff();
     } else {
@@ -439,7 +441,7 @@ function showView(v) {
     dismissResult();
   }
   if (
-    (v === "manage" || v === "debts" || v === "history" || v === "wallet") &&
+    (v === "manage" || v === "debts" || v === "history" || v === "wallet" || v === "dashboard") &&
     !canManage()
   ) {
     toast("เข้าสู่ระบบด้วยบัญชีเจ้าของร้านหรือผู้ช่วยก่อน");
@@ -454,6 +456,7 @@ function showView(v) {
   for (let [id, display] of [
     ["scanView", v === "scan" ? "grid" : "none"],
     ["walletView", v === "wallet" ? "block" : "none"],
+    ["dashboardView", v === "dashboard" ? "block" : "none"],
     ["manageView", v === "manage" ? "block" : "none"],
     ["staffView", v === "staff" ? "block" : "none"],
     ["debtsView", v === "debts" ? "block" : "none"],
@@ -466,10 +469,12 @@ function showView(v) {
     ["debtTab", v === "debts"],
     ["historyTab", v === "history"],
     ["walletTab", v === "wallet"],
+    ["dashboardTab", v === "dashboard"],
   ])
     document.getElementById(id).classList.toggle("active", on);
   document.getElementById("menuPanel").classList.remove("open");
   if (v === "manage") renderAdmin();
+  if (v === "dashboard") renderDashboard();
   if (v === "staff") {
     renderStaff();
     renderTerminals();
@@ -1847,6 +1852,161 @@ async function loadHistory() {
   }
 }
 
+function dashboardTodayRange(now = new Date()) {
+  const today = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Bangkok",
+  }).format(now);
+  const start = new Date(today + "T00:00:00+07:00");
+  return {
+    from: start.toISOString(),
+    to: new Date(start.getTime() + 24 * 60 * 60 * 1000).toISOString(),
+  };
+}
+
+async function renderDashboard() {
+  const requestVersion = ++dashboardVersion;
+  const authVersion = accountVersion;
+  if (!canManage()) return;
+  const statsBox = document.getElementById("dashboardStats");
+  const noteBox = document.getElementById("dashboardNote");
+  if (!statsBox || !noteBox) return;
+  statsBox.innerHTML = '<div class="sub">กำลังโหลดภาพรวม…</div>';
+  noteBox.textContent = "";
+
+  const range = dashboardTodayRange();
+
+  let todaySales = 0,
+    todayCash = 0,
+    todayQr = 0,
+    todayWallet = 0;
+  let debtCount = 0,
+    debtBalance = 0;
+  let walletCount = 0,
+    walletBalance = 0;
+
+  const loadAllDebts = async () => {
+    const rows = [];
+    let after = 0;
+    for (;;) {
+      const page = await cloud.rpc("list_open_credit_sales", {
+        p_after_id: after,
+        p_limit: 200,
+      });
+      if (page.error) throw page.error;
+      const pageRows = page.data || [];
+      rows.push(...pageRows);
+      if (pageRows.length < 200) return rows;
+      const next = pageRows.at(-1)?.id;
+      if (next == null || next === after)
+        throw new Error("ไม่สามารถเลื่อนไปหน้าถัดไปของรายการค้างได้");
+      after = next;
+    }
+  };
+  const [totals, debts, wallets] = await Promise.allSettled([
+    cloud.rpc("shop_period_totals", {
+      p_from_time: range.from,
+      p_to_time: range.to,
+    }),
+    loadAllDebts().then((data) => ({ data })),
+    cloud.rpc("search_customer_wallets", { p_search_text: "" }),
+  ]);
+  const dashboardView = document.getElementById("dashboardView");
+  if (
+    requestVersion !== dashboardVersion ||
+    authVersion !== accountVersion ||
+    !canManage() ||
+    dashboardView?.style.display !== "block"
+  )
+    return;
+
+  const failedMetrics = [];
+  const resultError = (result) =>
+    result.status === "rejected"
+      ? result.reason
+      : result.value?.error ||
+        (!result.value?.data ? new Error("ไม่มีข้อมูล") : null);
+
+  const totalsError = resultError(totals);
+  if (totalsError) {
+    failedMetrics.push("ยอดขายวันนี้");
+    console.error("โหลดแดชบอร์ดยอดขายไม่สำเร็จ", totalsError);
+  } else {
+    const t = totals.value.data;
+    todaySales = Number(t.sales || 0);
+    todayCash = Number(t.cash || 0);
+    todayQr = Number(t.qr || 0);
+    todayWallet = Number(t.wallet || 0);
+  }
+
+  const debtsError = resultError(debts);
+  if (debtsError) {
+    failedMetrics.push("รายการค้างชำระ");
+    console.error("โหลดแดชบอร์ดรายการค้างไม่สำเร็จ", debtsError);
+  } else {
+    for (const d of debts.value.data) {
+      const total = Number(d.total_amount || 0);
+      const paid = Number(d.amount_paid || 0);
+      if (total > paid) {
+        debtCount++;
+        debtBalance += total - paid;
+      }
+    }
+  }
+
+  const walletsError = resultError(wallets);
+  if (walletsError) {
+    failedMetrics.push("เครดิตลูกค้า");
+    console.error("โหลดแดชบอร์ดเครดิตลูกค้าไม่สำเร็จ", walletsError);
+  } else {
+    for (const w of wallets.value.data) {
+      const bal = Number(w.balance || 0);
+      if (bal > 0) {
+        walletCount++;
+        walletBalance += bal;
+      }
+    }
+  }
+
+  const unavailable =
+    '<div class="stat-value">โหลดไม่ได้</div><div class="stat-sub">กดรีเฟรชเพื่อลองอีกครั้ง</div>';
+  const salesContent = totalsError
+    ? unavailable
+    : `<div class="stat-value">${walletMoney(
+        todaySales,
+      )}</div><div class="stat-sub">เงินสด ${walletMoney(
+        todayCash,
+      )} · QR ${walletMoney(todayQr)} · เครดิต ${walletMoney(
+        todayWallet,
+      )}</div>`;
+  const debtsContent = debtsError
+    ? unavailable
+    : `<div class="stat-value">${debtCount} รายการ</div><div class="stat-sub">ค้างทั้งหมด ${walletMoney(
+        debtBalance,
+      )}</div>`;
+  const walletsContent = walletsError
+    ? unavailable
+    : `<div class="stat-value">${walletMoney(
+        walletBalance,
+      )}</div><div class="stat-sub">${walletCount} บัญชี</div>`;
+  statsBox.innerHTML = `
+    <div class="stat-card">${salesContent}<div class="stat-label">ยอดขายวันนี้</div></div>
+    <div class="stat-card">${debtsContent}<div class="stat-label">รายการค้างชำระ</div></div>
+    <div class="stat-card">${walletsContent}<div class="stat-label">เครดิตลูกค้าคงเหลือ</div></div>
+    <div class="stat-card"><div class="stat-value">${products.length} รายการ</div><div class="stat-label">สินค้าในร้าน</div><div class="stat-sub">พร้อมขายหน้าร้าน</div></div>
+  `;
+  noteBox.textContent = failedMetrics.length
+    ? "โหลดข้อมูลไม่สำเร็จ: " +
+      failedMetrics.join(", ") +
+      " · กดรีเฟรชเพื่อลองอีกครั้ง"
+    : "อัปเดตเมื่อ " +
+      new Date().toLocaleTimeString("th-TH", {
+        timeZone: "Asia/Bangkok",
+        hour: "2-digit",
+        minute: "2-digit",
+      }) +
+      " น. · ดูรายละเอียดได้ที่เมนูแต่ละรายการ";
+}
+
 function promptPayPayload(amount) {
   return core.promptpay("0635160908", amount);
 }
@@ -3150,6 +3310,7 @@ document.getElementById("historyList").addEventListener("click", (event) => {
 
 let learningSyncBusy = false;
 let accountVersion = 0,
+  dashboardVersion = 0,
   lastProductSync = 0,
   refreshBusy = false;
 let correctingImage = false,
@@ -3437,6 +3598,7 @@ async function reviewPendingPayment() {
   toast("เก็บผลตรวจสอบไว้ในฐานข้อมูลแล้ว");
 }
 function clearPrivateViews() {
+  dashboardVersion++;
   historyVersion++;
   historyRows = [];
   historyCursor = null;
@@ -3470,6 +3632,8 @@ function clearPrivateViews() {
   for (const id of [
     "historyList",
     "historyTotals",
+    "dashboardStats",
+    "dashboardNote",
     "debtList",
     "walletDirectory",
     "walletPaySuggestions",
