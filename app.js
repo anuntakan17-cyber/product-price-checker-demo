@@ -2201,15 +2201,11 @@ async function shareDebtImageFile() {
     if (navigator.canShare?.({ files: [file] })) {
       await navigator.share({
         title: payload.title,
-        text: payload.text,
         files: [file],
       });
       return;
     }
-    if (navigator.share) {
-      await navigator.share({ title: payload.title, text: payload.text });
-      return;
-    }
+    // เบราว์เซอร์ที่แชร์ไฟล์ภาพไม่ได้ จะไม่แชร์ข้อความตัวอักษรออกไป ใช้ปุ่มดาวน์โหลด/คัดลอกในหน้าต่างแทน
     await copyDebtShareText();
     toast("อุปกรณ์นี้แชร์รูปไม่ได้ คัดลอกข้อความให้แล้ว ดาวน์โหลดรูปเพื่อส่งต่อ");
   } catch (error) {
