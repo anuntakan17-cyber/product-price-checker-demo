@@ -1878,3 +1878,24 @@ button:active,.choose-photo:active { transform:scale(.98); }
     font-size: 14px;
   }
 }
+
+.debt-group > div[style*="padding:0 14px"] > button.soft {
+  grid-column: 1 / -1;
+}
+.debt-group > div[style*="padding:0 14px"] > button.primary {
+  grid-column: 1;
+  text-align: center;
+}
+.debt-group .debt-share-button {
+  grid-column: 2;
+  justify-self: stretch;
+  align-self: stretch;
+  width: 100%;
+  height: auto;
+  min-height: 52px;
+}
+@media (max-width: 760px) {
+  .debt-group > div[style*="padding:0 14px"] {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
