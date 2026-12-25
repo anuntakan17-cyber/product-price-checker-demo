@@ -22,7 +22,7 @@
       type="image/png"
     />
     <link rel="apple-touch-icon" href="./icons/icon-192.png" sizes="192x192" />
-    <link rel="stylesheet" href="./app.css?v=20261225-split-credit-1" />
+    <link rel="stylesheet" href="./app.css?v=20261225-split-credit-ui-2" />
   </head>
   <body>
     <main class="app">
@@ -527,47 +527,65 @@
             <button class="ghost" onclick="closeCreditForm()">ปิด</button>
           </div>
           <div id="creditSummary" class="sub"></div>
-          <label class="login-label" for="creditName">ชื่อลูกค้า</label
-          ><input
-            id="creditName"
-            class="login-input"
-            autocomplete="off"
-            oninput="searchCustomerNames(this.value)"
-            placeholder="พิมพ์ชื่อลูกค้าเพื่อค้นหาชื่อเดิม"
-          />
-           <div
-             id="customerNameSuggestions"
-             class="customer-suggestions"
-             role="listbox"
-             style="display: none"
-           ></div>
-           <label class="split-credit-toggle">
-             <input id="creditSplitEnabled" type="checkbox" onchange="toggleCreditSplit(this.checked)" />
-             <span>หารเท่ากันเป็นกลุ่ม</span>
-           </label>
-           <div id="creditSplitParticipants" class="split-credit-participants" hidden></div>
-           <label class="login-label" for="creditDue" style="margin-top: 10px"
-             >วันที่คาดว่าจะจ่าย</label
-          ><input id="creditDue" class="login-input" type="date" /><label
-            class="login-label"
-            for="creditPaid"
-            style="margin-top: 10px"
-            >จ่ายไว้ก่อน (ถ้ามี)</label
-          ><input
-            id="creditPaid"
-            inputmode="decimal"
-            class="login-input"
-            type="number"
-            min="0"
-            step="0.01"
-            value="0"
-          /><label class="login-label" for="creditPaidMethod"
-            >วิธีรับเงินที่จ่ายไว้ก่อน</label
-          >
-          <select id="creditPaidMethod" class="login-input">
-            <option value="cash">เงินสด</option>
-            <option value="qr">QR Code</option></select
-          ><button
+          <div id="creditSingleCustomerField" class="credit-single-customer">
+            <label class="login-label" for="creditName">ชื่อลูกค้า</label
+            ><input
+              id="creditName"
+              class="login-input"
+              maxlength="120"
+              autocomplete="off"
+              oninput="searchCustomerNames(this.value)"
+              placeholder="พิมพ์ชื่อลูกค้าเพื่อค้นหาชื่อเดิม"
+            />
+            <div
+              id="customerNameSuggestions"
+              class="customer-suggestions"
+              role="listbox"
+              style="display: none"
+            ></div>
+          </div>
+          <label class="split-credit-toggle" for="creditSplitEnabled">
+            <input
+              id="creditSplitEnabled"
+              type="checkbox"
+              onchange="toggleCreditSplit(this.checked)"
+            />
+            <span class="split-credit-toggle-copy">
+              <strong>หารเท่ากันเป็นกลุ่ม</strong>
+              <small>แบ่งยอดเท่ากันไม่จำกัดจำนวนคน ติดตามค้างแยกตามคน</small>
+            </span>
+          </label>
+          <div
+            id="creditSplitParticipants"
+            class="split-credit-participants"
+            hidden
+          ></div>
+          <label class="login-label" for="creditDue" style="margin-top: 10px"
+            >วันที่คาดว่าจะจ่าย</label
+          ><input id="creditDue" class="login-input" type="date" />
+          <div id="creditAdvancePaymentFields">
+            <label class="login-label" for="creditPaid" style="margin-top: 10px"
+              >จ่ายไว้ก่อน (ถ้ามี)</label
+            ><input
+              id="creditPaid"
+              inputmode="decimal"
+              class="login-input"
+              type="number"
+              min="0"
+              step="0.01"
+              value="0"
+            /><label class="login-label" for="creditPaidMethod"
+              >วิธีรับเงินที่จ่ายไว้ก่อน</label
+            >
+            <select id="creditPaidMethod" class="login-input">
+              <option value="cash">เงินสด</option>
+              <option value="qr">QR Code</option>
+            </select>
+          </div>
+          <p id="creditSplitNote" class="split-credit-note" hidden>
+            บิลหารจะบันทึกเป็นค้างเต็มจำนวน แล้วกดรับชำระแยกทีละคนได้ในหน้ารายการค้าง
+          </p>
+          <button
             class="primary"
             style="width: 100%; margin-top: 12px"
             id="saveCreditBtn"
@@ -831,6 +849,6 @@
         });
       }
     </script>
-    <script type="module" src="./bootstrap.js?v=20261225-split-credit-1"></script>
+    <script type="module" src="./bootstrap.js?v=20261225-split-credit-ui-2"></script>
   </body>
 </html>

@@ -1162,58 +1162,350 @@ async function completeCashSale(method = "cash", expectedSnapshot = null) {
     checkoutBusy = false;
   }
 }
-let splitParticipantCount = 2;
+let splitParticipants = ["", ""];
+const splitSearchTimers = new Map();
+function splitShareCents(total, count) {
+  const safeCount = Math.max(1, Math.floor(Number(count) || 1));
+  const totalCents = Math.max(0, Math.round(Number(total || 0) * 100));
+  const baseCents = Math.floor(totalCents / safeCount);
+  const remainder = totalCents - baseCents * safeCount;
+  return Array.from(
+    { length: safeCount },
+    (_, index) => baseCents + (index < remainder ? 1 : 0),
+  );
+}
+function buildSplitGroupLabel(names) {
+  const joined = names.join(" / ");
+  if (joined.length <= 120) return joined;
+  const kept = [];
+  for (let i = 0; i < names.length; i++) {
+    const remaining = names.length - (i + 1);
+    const suffix = remaining > 0 ? ` และอีก ${remaining} คน` : "";
+    const candidate = [...kept, names[i]].join(" / ") + suffix;
+    if (candidate.length <= 120) {
+      kept.push(names[i]);
+    } else {
+      if (!kept.length) {
+        const fallbackSuffix =
+          names.length > 1 ? ` และอีก ${names.length - 1} คน` : "";
+        const maxPrefix = Math.max(1, 120 - fallbackSuffix.length);
+        let safePrefix = "";
+        for (const ch of Array.from(names[0])) {
+          if (safePrefix.length + ch.length > maxPrefix) break;
+          safePrefix += ch;
+        }
+        return ((safePrefix || Array.from(names[0])[0] || "") + fallbackSuffix).slice(
+          0,
+          120,
+        );
+      }
+      break;
+    }
+  }
+  const rest = names.length - kept.length;
+  return (kept.join(" / ") + (rest > 0 ? ` และอีก ${rest} คน` : "")).slice(
+    0,
+    120,
+  );
+}
+function formatSplitBaht(cents) {
+  return (
+    "฿" +
+    (Number(cents || 0) / 100).toLocaleString("th-TH", {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    })
+  );
+}
+const splitSearchSeq = new Map();
+function clearSplitSearchTimers() {
+  for (const timer of splitSearchTimers.values()) clearTimeout(timer);
+  splitSearchTimers.clear();
+  splitSearchSeq.clear();
+}
+function updateCreditSaveButtonLabel(split) {
+  const button = document.getElementById("saveCreditBtn");
+  if (!button) return;
+  button.textContent = split
+    ? `บันทึกบิลหาร (${splitParticipants.length} คน)`
+    : "บันทึกรายการค้าง";
+}
+function updateSplitPreviewAndValidation() {
+  const count = splitParticipants.length;
+  const total = cart.length ? core.cart(cart).total : 0;
+  const shares = splitShareCents(total, count);
+  const sumCents = shares.reduce((sum, value) => sum + value, 0);
+  const minShare = Math.min(...shares);
+  const maxShare = Math.max(...shares);
+
+  const perPerson = document.getElementById("creditSplitPerPerson");
+  if (perPerson) {
+    perPerson.textContent =
+      minShare === maxShare
+        ? `คนละ ${formatSplitBaht(minShare)}`
+        : `${formatSplitBaht(minShare)}–${formatSplitBaht(maxShare)}/คน`;
+  }
+  shares.forEach((cents, index) => {
+    const badge = document.getElementById(`creditParticipantShare-${index}`);
+    if (badge) badge.textContent = formatSplitBaht(cents);
+  });
+
+  const normalized = splitParticipants.map((value) =>
+    String(value || "")
+      .trim()
+      .toLocaleLowerCase("th"),
+  );
+  const counts = new Map();
+  for (const key of normalized) {
+    if (!key) continue;
+    counts.set(key, (counts.get(key) || 0) + 1);
+  }
+  const duplicateNames = [];
+  const duplicateKeys = new Set();
+  splitParticipants.forEach((value, index) => {
+    const trimmed = String(value || "").trim();
+    const key = normalized[index];
+    const isDuplicate = Boolean(key && counts.get(key) > 1);
+    if (isDuplicate && !duplicateKeys.has(key)) {
+      duplicateKeys.add(key);
+      duplicateNames.push(trimmed);
+    }
+    const input = document.getElementById(`creditParticipant-${index}`);
+    if (input) {
+      input.classList.toggle("split-input-error", isDuplicate);
+      input.setAttribute("aria-invalid", isDuplicate ? "true" : "false");
+    }
+  });
+
+  const feedback = document.getElementById("creditSplitFeedback");
+  if (feedback) {
+    if (duplicateNames.length) {
+      feedback.textContent = `พบชื่อผู้ร่วมซื้อซ้ำ: ${duplicateNames.map((n) => `"${n}"`).join(", ")} กรุณาแก้ไขไม่ให้ซ้ำกัน`;
+      feedback.hidden = false;
+    } else {
+      feedback.textContent = "";
+      feedback.hidden = true;
+    }
+  }
+
+  const summary = document.getElementById("creditSplitTotalCheck");
+  if (summary) {
+    const remainder = sumCents % count;
+    const zeroCount = shares.filter((value) => value === 0).length;
+    const remainderNote =
+      remainder === 1
+        ? " · คนที่ 1 +฿0.01"
+        : remainder > 1
+          ? ` · คนที่ 1–${remainder} +฿0.01`
+          : "";
+    const zeroNote = zeroCount > 0 ? ` · ${zeroCount} คนยอด ฿0.00` : "";
+    summary.textContent =
+      `รวม ${formatSplitBaht(sumCents)} (${count} คน) · ตรงยอดบิล` +
+      remainderNote +
+      zeroNote;
+  }
+
+  const split = document.getElementById("creditSplitEnabled")?.checked === true;
+  updateCreditSaveButtonLabel(split);
+}
+function searchSplitParticipantNames(index, value, list, input) {
+  if (!list || !input) return;
+  const existingTimer = splitSearchTimers.get(index);
+  if (existingTimer) clearTimeout(existingTimer);
+  const seq = (splitSearchSeq.get(index) || 0) + 1;
+  splitSearchSeq.set(index, seq);
+  list.replaceChildren();
+  list.style.display = "none";
+  const q = String(value || "").trim();
+  if (q.length < 1 || !cloud) return;
+  const timer = setTimeout(async () => {
+    try {
+      const { data, error } = await cloud.rpc("search_credit_customers", {
+        search_text: q,
+      });
+      if (error) throw error;
+      if (
+        splitSearchSeq.get(index) !== seq ||
+        !input.isConnected ||
+        input.value.trim() !== q
+      )
+        return;
+      list.replaceChildren();
+      for (const row of data || []) {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "customer-suggestion";
+        button.setAttribute("role", "option");
+        button.textContent = row.customer_name;
+        button.onclick = () => {
+          input.value = row.customer_name;
+          splitParticipants[index] = row.customer_name;
+          list.replaceChildren();
+          list.style.display = "none";
+          updateSplitPreviewAndValidation();
+        };
+        list.appendChild(button);
+      }
+      list.style.display = list.childElementCount ? "grid" : "none";
+    } catch (e) {
+      console.warn("ค้นหาชื่อลูกค้าไม่ได้", e);
+    }
+  }, 180);
+  splitSearchTimers.set(index, timer);
+}
 function toggleCreditSplit(enabled) {
   const panel = document.getElementById("creditSplitParticipants");
+  const singleField = document.getElementById("creditSingleCustomerField");
+  const advanceFields = document.getElementById("creditAdvancePaymentFields");
+  const splitNote = document.getElementById("creditSplitNote");
+  const nameInput = document.getElementById("creditName");
+  const suggestions = document.getElementById("customerNameSuggestions");
+  const paidInput = document.getElementById("creditPaid");
+  const paidMethod = document.getElementById("creditPaidMethod");
   if (!panel) return;
+
+  creditAttempt = null;
+  clearTimeout(customerSearchTimer);
+  clearSplitSearchTimers();
+  if (suggestions) {
+    suggestions.replaceChildren();
+    suggestions.style.display = "none";
+  }
+
+  if (enabled) {
+    const typedSingle = nameInput?.value.trim() || "";
+    if (typedSingle && !splitParticipants[0]?.trim()) {
+      splitParticipants[0] = typedSingle;
+    }
+    if (paidInput) paidInput.value = "0";
+    if (paidMethod) paidMethod.value = "cash";
+  } else if (nameInput && !nameInput.value.trim()) {
+    const firstMember = splitParticipants[0]?.trim() || "";
+    if (firstMember) nameInput.value = firstMember;
+  }
+
+  if (singleField) singleField.hidden = enabled;
+  if (advanceFields) advanceFields.hidden = enabled;
+  if (splitNote) splitNote.hidden = !enabled;
   panel.hidden = !enabled;
+
   if (enabled) renderSplitParticipants();
+  updateCreditSaveButtonLabel(enabled);
 }
-function renderSplitParticipants() {
+function renderSplitParticipants(focusIndex = null) {
   const panel = document.getElementById("creditSplitParticipants");
   if (!panel) return;
+  clearSplitSearchTimers();
   panel.replaceChildren();
-  for (let index = 0; index < splitParticipantCount; index++) {
+
+  const header = document.createElement("div");
+  header.className = "split-credit-head";
+  const heading = document.createElement("strong");
+  heading.textContent = `ผู้ร่วมซื้อ (${splitParticipants.length} คน)`;
+  const pill = document.createElement("span");
+  pill.id = "creditSplitPerPerson";
+  pill.className = "split-per-person-pill";
+  header.append(heading, pill);
+  panel.appendChild(header);
+
+  for (let index = 0; index < splitParticipants.length; index++) {
     const row = document.createElement("div");
     row.className = "split-credit-row";
+
+    const rowHead = document.createElement("div");
+    rowHead.className = "split-credit-row-head";
     const label = document.createElement("label");
-    label.className = "login-label";
+    label.className = "split-credit-label";
+    label.htmlFor = `creditParticipant-${index}`;
     label.textContent = `ผู้ร่วมซื้อคนที่ ${index + 1}`;
+    const shareBadge = document.createElement("span");
+    shareBadge.id = `creditParticipantShare-${index}`;
+    shareBadge.className = "split-share-badge";
+    rowHead.append(label, shareBadge);
+
+    const controls = document.createElement("div");
+    controls.className =
+      splitParticipants.length > 2
+        ? "split-credit-row-controls has-remove"
+        : "split-credit-row-controls";
     const input = document.createElement("input");
     input.id = `creditParticipant-${index}`;
     input.className = "login-input";
+    input.maxLength = 120;
     input.autocomplete = "off";
     input.placeholder = `ชื่อผู้ร่วมซื้อคนที่ ${index + 1}`;
-    row.append(label, input);
-    if (splitParticipantCount > 2) {
+    input.value = splitParticipants[index] || "";
+
+    const suggestions = document.createElement("div");
+    suggestions.id = `creditParticipantSuggestions-${index}`;
+    suggestions.className = "customer-suggestions";
+    suggestions.setAttribute("role", "listbox");
+    suggestions.style.display = "none";
+
+    input.oninput = () => {
+      splitParticipants[index] = input.value;
+      updateSplitPreviewAndValidation();
+      searchSplitParticipantNames(index, input.value, suggestions, input);
+    };
+    controls.appendChild(input);
+
+    if (splitParticipants.length > 2) {
       const remove = document.createElement("button");
       remove.type = "button";
       remove.className = "ghost split-remove-button";
-      remove.textContent = "ลบคนนี้";
+      remove.textContent = "×";
+      remove.setAttribute("aria-label", `ลบผู้ร่วมซื้อคนที่ ${index + 1}`);
+      remove.title = "ลบผู้ร่วมซื้อคนนี้";
       remove.onclick = () => {
-        splitParticipantCount--;
-        renderSplitParticipants();
+        splitParticipants.splice(index, 1);
+        creditAttempt = null;
+        renderSplitParticipants(Math.min(index, splitParticipants.length - 1));
       };
-      row.appendChild(remove);
+      controls.appendChild(remove);
     }
+
+    row.append(rowHead, controls, suggestions);
     panel.appendChild(row);
   }
-  if (splitParticipantCount < 4) {
-    const add = document.createElement("button");
-    add.type = "button";
-    add.className = "ghost";
-    add.textContent = "เพิ่มผู้ร่วมซื้อ";
-    add.onclick = () => {
-      splitParticipantCount++;
-      renderSplitParticipants();
-    };
-    panel.appendChild(add);
+
+  const feedback = document.createElement("p");
+  feedback.id = "creditSplitFeedback";
+  feedback.className = "split-credit-feedback";
+  feedback.setAttribute("role", "status");
+  feedback.hidden = true;
+  panel.appendChild(feedback);
+
+  const add = document.createElement("button");
+  add.type = "button";
+  add.className = "soft split-add-button";
+  add.textContent = `+ เพิ่มผู้ร่วมซื้อ (ตอนนี้ ${splitParticipants.length} คน)`;
+  add.onclick = () => {
+    splitParticipants.push("");
+    creditAttempt = null;
+    renderSplitParticipants(splitParticipants.length - 1);
+  };
+  panel.appendChild(add);
+
+  const summary = document.createElement("p");
+  summary.id = "creditSplitTotalCheck";
+  summary.className = "split-credit-summary";
+  panel.appendChild(summary);
+
+  const hint = document.createElement("p");
+  hint.className = "split-credit-hint";
+  hint.textContent =
+    splitParticipants.length === 2
+      ? "อย่างน้อย 2 คน · ยกเลิกติ๊กด้านบนเพื่อจดค้างคนเดียว"
+      : "แตะ × เพื่อลบเฉพาะแถวที่ต้องการได้";
+  panel.appendChild(hint);
+
+  updateSplitPreviewAndValidation();
+  if (focusIndex !== null) {
+    document.getElementById(`creditParticipant-${focusIndex}`)?.focus();
   }
 }
 function splitParticipantNames() {
-  return Array.from({ length: splitParticipantCount }, (_, index) =>
-    document.getElementById(`creditParticipant-${index}`)?.value.trim() || "",
-  );
+  return splitParticipants.map((value) => String(value || "").trim());
 }
 function openCreditForm() {
   if (checkoutBusy || walletPayBusy) return;
@@ -1227,14 +1519,9 @@ function openCreditForm() {
   document.getElementById("creditName").value = "";
   document.getElementById("customerNameSuggestions").replaceChildren();
   document.getElementById("customerNameSuggestions").style.display = "none";
-  splitParticipantCount = 2;
+  splitParticipants = ["", ""];
   const splitToggle = document.getElementById("creditSplitEnabled");
   if (splitToggle) splitToggle.checked = false;
-  const splitPanel = document.getElementById("creditSplitParticipants");
-  if (splitPanel) {
-    splitPanel.hidden = true;
-    renderSplitParticipants();
-  }
   document.getElementById("creditPaid").value = "0";
   const today = new Date();
   document.getElementById("creditDue").value = [
@@ -1243,10 +1530,13 @@ function openCreditForm() {
     String(today.getDate()).padStart(2, "0"),
   ].join("-");
   document.getElementById("creditPaidMethod").value = "cash";
+  toggleCreditSplit(false);
   document.getElementById("creditModal").style.display = "flex";
 }
 function closeCreditForm() {
   if (checkoutBusy) return;
+  clearTimeout(customerSearchTimer);
+  clearSplitSearchTimers();
   document.getElementById("creditModal").style.display = "none";
 }
 let customerSearchTimer = null;
@@ -1293,11 +1583,11 @@ async function saveCreditSale(confirmedQr = false) {
   const split = document.getElementById("creditSplitEnabled")?.checked === true;
   const names = split ? splitParticipantNames() : [];
   const name = split
-    ? names.join(" / ")
+    ? buildSplitGroupLabel(names)
     : document.getElementById("creditName").value.trim();
   const due = document.getElementById("creditDue").value;
   const total = core.cart(cart).total;
-  const paid = Number(document.getElementById("creditPaid").value || 0);
+  const paid = split ? 0 : Number(document.getElementById("creditPaid").value || 0);
   const method = document.getElementById("creditPaidMethod").value;
   if (!name || !due) {
     toast(split ? "กรอกชื่อผู้ร่วมซื้อและวันที่คาดว่าจะจ่าย" : "กรอกชื่อลูกค้าและวันที่คาดว่าจะจ่าย");
@@ -1307,11 +1597,10 @@ async function saveCreditSale(confirmedQr = false) {
     const normalized = names.map((value) => value.toLocaleLowerCase("th"));
     if (
       names.length < 2 ||
-      names.length > 4 ||
       names.some((value) => value.length < 1 || value.length > 120) ||
       new Set(normalized).size !== names.length
     ) {
-      toast("กรอกชื่อผู้ร่วมซื้อ 2–4 คน และห้ามชื่อซ้ำ");
+      toast("กรอกชื่อผู้ร่วมซื้ออย่างน้อย 2 คน (ไม่เกิน 120 ตัวอักษร/คน) และห้ามชื่อซ้ำ");
       return;
     }
     if (paid > 0) {
@@ -3169,6 +3458,11 @@ function clearPrivateViews() {
     "walletPayName",
   ])
     if (document.getElementById(id)) document.getElementById(id).value = "";
+  splitParticipants = ["", ""];
+  if (document.getElementById("creditSplitEnabled")) {
+    document.getElementById("creditSplitEnabled").checked = false;
+    toggleCreditSplit(false);
+  }
   for (const id of [
     "creditSummary",
     "walletPaySummary",
