@@ -474,6 +474,8 @@ function showView(v) {
     ["dashboardTab", v === "dashboard"],
   ])
     document.getElementById(id).classList.toggle("active", on);
+  const mobileDock = document.getElementById("mobileCartDock");
+  if (mobileDock) mobileDock.hidden = v !== "scan";
   document.getElementById("menuPanel").classList.remove("open");
   if (v === "manage") renderAdmin();
   if (v === "dashboard") renderDashboard();
@@ -503,14 +505,98 @@ function selectSearchProduct(id) {
   selectedSearchProductId = Number(id);
   renderProducts();
 }
-function renderProducts() {
-  let q = document
-      .getElementById("search")
-      .value.trim()
-      .toLocaleLowerCase("th"),
-    list = document.getElementById("productList");
-  if (!q) {
+function renderProductThumb(img, sizeClass = "") {
+  const cls = sizeClass ? `home-prod-thumb ${sizeClass}` : "home-prod-thumb";
+  const fallback = `<svg class="home-thumb-fallback" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m7.5 4.27 9 5.15"/><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5"/><path d="M12 22V12"/></svg>`;
+  return `<div class="${cls}">${fallback}${img ? `<img src="${safe(img)}" alt="" loading="lazy" onerror="this.remove()">` : ""}</div>`;
+}
+function getQuickSearchTerms() {
+  if (!Array.isArray(products) || !products.length) return [];
+  const seen = new Set();
+  const terms = [];
+  const segmenter =
+    typeof Intl !== "undefined" && typeof Intl.Segmenter === "function"
+      ? new Intl.Segmenter("th", { granularity: "word" })
+      : null;
+  for (const p of products) {
+    const raw = String(p?.name || "").trim();
+    if (!raw) continue;
+    let token = "";
+    if (segmenter) {
+      for (const part of segmenter.segment(raw)) {
+        const seg = String(part.segment || "").trim();
+        if (part.isWordLike && seg.length >= 2) {
+          token = seg;
+          break;
+        }
+      }
+    }
+    if (!token) token = raw.split(/\s+/)[0].trim();
+    if (!token || token.length > 18) continue;
+    const key = token.toLocaleLowerCase("th");
+    if (seen.has(key)) continue;
+    seen.add(key);
+    terms.push(token);
+    if (terms.length >= 3) break;
+  }
+  return terms;
+}
+function clearHomeSearch() {
+  const input = document.getElementById("search");
+  if (!input) return;
+  input.value = "";
+  selectedSearchProductId = null;
+  renderProducts();
+  input.focus();
+}
+function applyQuickSearch(query) {
+  const input = document.getElementById("search");
+  if (!input) return;
+  input.value = String(query || "");
+  selectedSearchProductId = null;
+  renderProducts();
+  input.focus();
+}
+function scrollToCartSection() {
+  const cartSection = document.getElementById("cartSection");
+  if (cartSection) cartSection.scrollIntoView({ behavior: "smooth", block: "start" });
+}
+function updateHomeEmptyGuide() {
+  const input = document.getElementById("search");
+  const list = document.getElementById("productList");
+  const result = document.getElementById("result");
+  if (!input || !list) return;
+  const q = input.value.trim();
+  const clearBtn = document.getElementById("clearSearchBtn");
+  if (clearBtn) clearBtn.hidden = !q;
+  if (q) return;
+  if (stream || (result && result.innerHTML.trim())) {
     list.innerHTML = "";
+    return;
+  }
+  const terms = getQuickSearchTerms();
+  const chipsHtml = terms.length
+    ? `<div class="home-sample-hints">${terms
+        .map(
+          (term) =>
+            `<button class="home-hint-chip" type="button" data-query="${safe(term)}" onclick="applyQuickSearch(this.dataset.query)">ลองค้น “${safe(term)}”</button>`,
+        )
+        .join("")}</div>`
+    : "";
+  list.innerHTML = `<div class="home-empty-guide"><h3>เริ่มเช็กราคาหรือคิดเงินได้ทันที</h3><p>พิมพ์ชื่อสินค้าด้านบน หรือเปิดกล้องถ่ายสินค้าเพื่อให้ระบบช่วยจับคู่ราคา</p><div class="home-steps"><div class="home-step"><span class="home-step-num">1</span><span>พิมพ์ชื่อหรือสแกนรูป</span></div><div class="home-step"><span class="home-step-num">2</span><span>แตะยืนยันสินค้าลงบิล</span></div><div class="home-step"><span class="home-step-num">3</span><span>รับเงินสด, QR หรือจดค้าง</span></div></div>${chipsHtml}</div>`;
+}
+function renderProducts() {
+  const input = document.getElementById("search");
+  const list = document.getElementById("productList");
+  if (!input || !list) {
+    renderCart();
+    return;
+  }
+  let q = input.value.trim().toLocaleLowerCase("th");
+  const clearBtn = document.getElementById("clearSearchBtn");
+  if (clearBtn) clearBtn.hidden = !q;
+  if (!q) {
+    updateHomeEmptyGuide();
     renderCart();
     return;
   }
@@ -519,9 +605,10 @@ function renderProducts() {
     ps
       .map((p) => {
         let selected = selectedSearchProductId === Number(p.id);
-        return `<div class="item ${selected ? "search-selected" : ""}" onclick="selectSearchProduct(${p.id})"><img src="${p.img || ""}" onerror="this.style.visibility='hidden'"><div class="meta"><strong>${safe(p.name)}</strong><small>${safe(p.detail || "")}</small></div><b>฿${Number(p.price).toLocaleString()}</b>${selected ? `<button class="primary search-confirm" onclick="event.stopPropagation();confirmProduct(${p.id})">ยืนยันสินค้า</button>` : ""}</div>`;
+        let pid = Number(p.id);
+        return `<div class="item home-product-row ${selected ? "search-selected" : ""}" onclick="selectSearchProduct(${pid})">${renderProductThumb(p.img)}<div class="meta"><strong>${safe(p.name)}</strong><small>${safe(p.detail || "")}</small></div><b class="home-product-price num">฿${Number(p.price).toLocaleString()}</b><button class="home-add-btn" type="button" onclick="event.stopPropagation();confirmProduct(${pid},'search')">+ ยืนยัน</button></div>`;
       })
-      .join("") || "<small>ไม่พบสินค้าที่ค้นหา</small>";
+      .join("") || '<div class="cart-empty"><strong>ไม่พบสินค้าที่ค้นหา</strong>ลองพิมพ์คำสั้นลง หรือใช้ปุ่มเปิดกล้อง</div>';
   renderCart();
 }
 function renderAdmin(query) {
@@ -955,20 +1042,26 @@ function showResult(id) {
   if (!p) return;
   let r = document.getElementById("result");
   r.style.display = "flex";
-  r.innerHTML = `${p.img ? `<img src="${p.img}">` : ""}<div class="result-info"><small>ตรวจสอบสินค้าที่พบ</small><div><strong>${safe(p.name)}</strong></div><div class="price">฿${Number(p.price).toLocaleString()}</div><small>${safe(p.detail || "")}</small><div class="result-actions"><button class="primary" onclick="event.stopPropagation();confirmProduct(${p.id})">ยืนยันสินค้า</button><button class="ghost" onclick="event.stopPropagation();continueCorrection()">เลือกสินค้าที่ถูกต้องแทน</button></div></div>`;
+  r.innerHTML = `${p.img ? `<img src="${safe(p.img)}" alt="">` : ""}<div class="result-info"><small>ตรวจสอบสินค้าที่พบ</small><div><strong>${safe(p.name)}</strong></div><div class="price">฿${Number(p.price).toLocaleString()}</div><small>${safe(p.detail || "")}</small><div class="result-actions"><button class="primary" onclick="event.stopPropagation();confirmProduct(${p.id})">ยืนยันสินค้า</button><button class="ghost" onclick="event.stopPropagation();continueCorrection()">เลือกสินค้าที่ถูกต้องแทน</button></div></div>`;
+  updateHomeEmptyGuide();
   r.scrollIntoView({ behavior: "smooth", block: "nearest" });
 }
-function confirmProduct(id) {
+function confirmProduct(id, source = "result") {
+  if (checkoutBusy || walletPayBusy) return;
   if (
-    checkoutBusy ||
-    walletPayBusy ||
-    (selectedSearchProductId === null &&
-      !document.getElementById("result").innerHTML)
+    source !== "search" &&
+    selectedSearchProductId === null &&
+    !document.getElementById("result").innerHTML
   )
     return;
-  const p = products.find((x) => x.id === id);
+  const p = products.find((x) => Number(x.id) === Number(id));
   if (!p) return;
-  const embedding = pendingEmbedding;
+  const embedding =
+    source === "search"
+      ? correctingImage
+        ? pendingEmbedding
+        : null
+      : pendingEmbedding;
   selectedSearchProductId = null;
   dismissResult();
   cart.push({
@@ -1040,8 +1133,11 @@ function dismissResult() {
   pendingEmbedding = null;
   correctingImage = false;
   let r = document.getElementById("result");
-  r.style.display = "none";
-  r.innerHTML = "";
+  if (r) {
+    r.style.display = "none";
+    r.innerHTML = "";
+  }
+  updateHomeEmptyGuide();
 }
 function renderCart() {
   try {
@@ -1056,16 +1152,35 @@ function renderCart() {
   if (!box) return;
   const summary = core.cart(cart);
   const grouped = summary.items;
+  const totalQty = grouped.reduce((sum, item) => sum + Number(item.qty || 0), 0);
+  const totalText = "฿" + summary.total.toLocaleString();
   box.innerHTML = grouped.length
     ? grouped
         .map(
           (p) =>
-            `<div class="cart-line">${p.img ? `<img src="${p.img}" style="width:40px;height:40px;object-fit:cover;border-radius:8px">` : ""}<div class="meta"><strong>${safe(p.name)}</strong><small>฿${p.price.toLocaleString()} × ${p.qty} = ฿${p.line_total.toLocaleString()}</small></div><div class="qty-controls"><button aria-label="ลดจำนวน" onclick="adjustCartQuantity(${p.id},-1)">−</button><b>${p.qty}</b><button aria-label="เพิ่มจำนวน" onclick="adjustCartQuantity(${p.id},1)">+</button></div></div>`,
+            `<div class="cart-line">${renderProductThumb(p.img, "is-sm")}<div class="meta"><strong>${safe(p.name)}</strong><small class="num">฿${p.price.toLocaleString()} × ${p.qty} = ฿${p.line_total.toLocaleString()}</small></div><div class="qty-controls"><button type="button" aria-label="ลดจำนวน" onclick="adjustCartQuantity(${p.id},-1)">−</button><b class="num">${p.qty}</b><button type="button" aria-label="เพิ่มจำนวน" onclick="adjustCartQuantity(${p.id},1)">+</button></div></div>`,
         )
         .join("")
-    : '<div class="cart-empty">ยังไม่มีสินค้าที่ได้รับการยืนยัน</div>';
-  document.getElementById("cartTotal").textContent =
-    "฿" + summary.total.toLocaleString();
+    : '<div class="cart-empty"><strong>ยังไม่มีสินค้าในบิล</strong>ค้นหาหรือสแกนสินค้าเพื่อเริ่มคิดเงิน</div>';
+  document.getElementById("cartTotal").textContent = totalText;
+  const countPill = document.getElementById("cartCountPill");
+  if (countPill) countPill.textContent = `${totalQty} ชิ้น`;
+  const dockMeta = document.getElementById("mobileDockMeta");
+  if (dockMeta)
+    dockMeta.textContent = totalQty ? `ยืนยันแล้ว ${totalQty} ชิ้น` : "ยังไม่มีสินค้า";
+  const dockTotal = document.getElementById("mobileDockTotal");
+  if (dockTotal) dockTotal.textContent = totalText;
+  const disableActions = !grouped.length || checkoutBusy || walletPayBusy;
+  for (const id of [
+    "clearCartBtn",
+    "payPrimaryBtn",
+    "creditBtn",
+    "walletPayBtn",
+    "mobileDockBtn",
+  ]) {
+    const btn = document.getElementById(id);
+    if (btn) btn.disabled = disableActions;
+  }
 }
 function removeCartItem(i) {
   if (checkoutBusy || walletPayBusy) return;
@@ -1147,6 +1262,7 @@ async function completeCashSale(method = "cash", expectedSnapshot = null) {
     checkoutAttempt = { snapshot, method, requestId: newWalletRequestId() };
   }
   checkoutBusy = true;
+  renderCart();
   try {
     const { data, error } = await reliableRpc("record_shop_sale", {
       p_request_id: checkoutAttempt.requestId,
@@ -1167,6 +1283,7 @@ async function completeCashSale(method = "cash", expectedSnapshot = null) {
     return false;
   } finally {
     checkoutBusy = false;
+    renderCart();
   }
 }
 let splitParticipants = ["", ""];
@@ -1645,6 +1762,7 @@ async function saveCreditSale(confirmedQr = false) {
   checkoutBusy = true;
   const button = document.getElementById("saveCreditBtn");
   button.disabled = true;
+  renderCart();
   try {
     const { error } = await reliableRpc(split ? "record_split_credit_sale" : "record_credit_sale", {
       ...payload,
@@ -1663,6 +1781,7 @@ async function saveCreditSale(confirmedQr = false) {
   } finally {
     checkoutBusy = false;
     button.disabled = false;
+    renderCart();
   }
 }
 function filterDebtCustomers(value) {
@@ -2853,6 +2972,7 @@ async function completeWalletSale(sale, remainingMethod) {
     qrButton = document.getElementById("walletPayQrBtn");
   if (cashButton) cashButton.disabled = true;
   if (qrButton) qrButton.disabled = true;
+  renderCart();
   try {
     let { data, error } = await reliableRpc("complete_customer_wallet_sale", {
       p_customer_name: sale.customer_name,
@@ -2888,6 +3008,7 @@ async function completeWalletSale(sale, remainingMethod) {
     );
   } finally {
     walletPayBusy = false;
+    renderCart();
     if (cashButton) cashButton.disabled = !selectedWalletForPayment;
     if (qrButton) qrButton.disabled = !selectedWalletForPayment;
   }
@@ -2948,16 +3069,21 @@ async function startCamera() {
       .forEach((track) =>
         track.addEventListener("ended", stopCamera, { once: true }),
       );
+    const cameraPanel = document.getElementById("cameraPanel");
+    if (cameraPanel) cameraPanel.style.display = "block";
     document.getElementById("cameraViewport").style.display = "grid";
     let v = document.getElementById("video");
     v.srcObject = stream;
     v.style.display = "block";
     document.getElementById("placeholder").style.display = "none";
     if (button) {
-      button.textContent = "ปิดกล้อง";
+      const label = document.getElementById("cameraBtnLabel");
+      if (label) label.textContent = "ปิดกล้อง";
+      else button.textContent = "ปิดกล้อง";
       button.classList.remove("primary");
       button.classList.add("ghost");
     }
+    updateHomeEmptyGuide();
     warmVisionModel();
   } catch (e) {
     toast("เปิดกล้องไม่ได้ กรุณาอนุญาตการใช้กล้องหรือเปิดผ่าน localhost/https");
@@ -2974,12 +3100,17 @@ function stopCamera() {
   document.getElementById("video").style.display = "none";
   document.getElementById("placeholder").style.display = "block";
   document.getElementById("cameraViewport").style.display = "none";
+  const cameraPanel = document.getElementById("cameraPanel");
+  if (cameraPanel) cameraPanel.style.display = "none";
   let button = document.getElementById("cameraToggleBtn");
   if (button) {
-    button.textContent = "เปิดกล้อง";
+    const label = document.getElementById("cameraBtnLabel");
+    if (label) label.textContent = "เปิดกล้อง";
+    else button.textContent = "เปิดกล้อง";
     button.classList.remove("ghost");
     button.classList.add("primary");
   }
+  updateHomeEmptyGuide();
 }
 async function loadVisionModel() {
   if (visionPipeline) return visionPipeline;
@@ -3060,11 +3191,12 @@ function renderAiCandidateChoices() {
   r.innerHTML = `<div class="result-info"><strong>สินค้าที่ภาพใกล้เคียง</strong><small>แตะสินค้าที่ต้องการ แล้วกดยืนยันสินค้าเพื่อเพิ่มลงรายการ</small><div class="candidate-list">${top
     .map(({ p, s }) => {
       let selected = selectedAiCandidateId === Number(p.id);
-      return `<div class="candidate ${selected ? "search-selected" : ""}" onclick="selectAiCandidate(${p.id})">${p.img ? `<img src="${p.img}">` : ""}<span><strong>${safe(p.name)}</strong><small>${safe(p.detail || "")}</small></span><b>฿${Number(p.price).toLocaleString()}</b>${selected ? `<button class="primary search-confirm" onclick="event.stopPropagation();confirmProduct(${p.id})">ยืนยันสินค้า</button>` : ""}</div>`;
+      return `<div class="candidate ${selected ? "search-selected" : ""}" onclick="selectAiCandidate(${p.id})">${p.img ? `<img src="${safe(p.img)}" alt="">` : ""}<span><strong>${safe(p.name)}</strong><small>${safe(p.detail || "")}</small></span><b>฿${Number(p.price).toLocaleString()}</b>${selected ? `<button class="primary search-confirm" onclick="event.stopPropagation();confirmProduct(${p.id})">ยืนยันสินค้า</button>` : ""}</div>`;
     })
     .join(
       "",
     )}</div><button class="ghost" style="margin-top:8px" onclick="continueCorrection()">ค้นหาสินค้าที่ถูกต้อง</button></div>`;
+  updateHomeEmptyGuide();
   r.scrollIntoView({ behavior: "smooth", block: "nearest" });
 }
 function showCandidates(scored) {
