@@ -22,7 +22,7 @@
       type="image/png"
     />
     <link rel="apple-touch-icon" href="./icons/icon-192.png" sizes="192x192" />
-    <link rel="stylesheet" href="./app.css?v=20261226-sales-5day-1" />
+    <link rel="stylesheet" href="./app.css?v=20261226-home-refresh-1" />
   </head>
   <body>
     <main class="app">
@@ -110,7 +110,24 @@
         </nav>
       </header>
       <section class="account-bar">
-        <div id="syncStatus" class="sub">กำลังเชื่อมต่อข้อมูลร้าน…</div>
+        <div class="account-status">
+          <div id="syncStatus" class="sub">กำลังเชื่อมต่อข้อมูลร้าน…</div>
+          <button
+            id="shopRefreshBtn"
+            class="dashboard-refresh"
+            type="button"
+            onclick="refreshShop()"
+            aria-label="รีเฟรชข้อมูลสินค้า"
+            title="รีเฟรชข้อมูลสินค้า"
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M20 7v5h-5"></path>
+              <path d="M4.9 9a8 8 0 0 1 13.3-3L20 8"></path>
+              <path d="M4 17v-5h5"></path>
+              <path d="M19.1 15a8 8 0 0 1-13.3 3L4 16"></path>
+            </svg>
+          </button>
+        </div>
         <div id="paymentRecovery" class="recovery-panel" hidden>
           <p id="paymentRecoveryText" role="status"></p>
           <button class="primary" onclick="recoverPendingPayment()">
@@ -879,6 +896,6 @@
         });
       }
     </script>
-    <script type="module" src="./bootstrap.js?v=20261226-sales-5day-1"></script>
+    <script type="module" src="./bootstrap.js?v=20261226-home-refresh-1"></script>
   </body>
 </html>

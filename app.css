@@ -860,6 +860,14 @@ button {
   border: 1px solid var(--line);
   border-radius: 14px;
 }
+.account-status {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex: 1;
+  min-width: 0;
+}
 .account-bar .sub {
   margin: 0;
 }
@@ -1240,6 +1248,9 @@ button {
     align-items: flex-start;
     flex-direction: column;
     padding: 10px 12px;
+  }
+  .account-status {
+    width: 100%;
   }
   .account-actions {
     width: 100%;
@@ -2031,6 +2042,20 @@ button:active,.choose-photo:active { transform:scale(.98); }
   display: flex;
   flex-direction: column;
   gap: 6px;
+}
+.stat-card-action {
+  width: 100%;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+.stat-card-action:hover {
+  border-color: #bdd9c7;
+  box-shadow: 0 6px 16px #25423312;
+}
+.stat-card-action:focus-visible {
+  outline: 3px solid #176b4b;
+  outline-offset: 3px;
 }
 .stat-value {
   font-size: 21px;

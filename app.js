@@ -2033,7 +2033,7 @@ async function renderDashboard() {
   }
 
   const unavailable =
-    '<div class="stat-value">โหลดไม่ได้</div><div class="stat-sub">กดรีเฟรชเพื่อลองอีกครั้ง</div>';
+    '<span class="stat-value">โหลดไม่ได้</span><span class="stat-sub">กดรีเฟรชเพื่อลองอีกครั้ง</span>';
   const salesContent = totalsError
     ? unavailable
     : `<div class="stat-value">${walletMoney(
@@ -2045,19 +2045,19 @@ async function renderDashboard() {
       )}</div>${dashboardFiveDayChart(fiveSales.value)}`;
   const debtsContent = debtsError
     ? unavailable
-    : `<div class="stat-value">${debtCount} รายการ</div><div class="stat-sub">ค้างทั้งหมด ${walletMoney(
+    : `<span class="stat-value">${debtCount} รายการ</span><span class="stat-sub">ค้างทั้งหมด ${walletMoney(
         debtBalance,
-      )}</div>`;
+      )}</span>`;
   const walletsContent = walletsError
     ? unavailable
-    : `<div class="stat-value">${walletMoney(
+    : `<span class="stat-value">${walletMoney(
         walletBalance,
-      )}</div><div class="stat-sub">${walletCount} บัญชี</div>`;
+      )}</span><span class="stat-sub">${walletCount} บัญชี</span>`;
   statsBox.innerHTML = `
     <div class="stat-card sales-chart-card">${salesContent}<div class="stat-label">ยอดขายวันนี้ · 5 วันย้อนหลัง</div></div>
-    <div class="stat-card">${debtsContent}<div class="stat-label">รายการค้างชำระ</div></div>
-    <div class="stat-card">${walletsContent}<div class="stat-label">เครดิตลูกค้าคงเหลือ</div></div>
-    <div class="stat-card"><div class="stat-value">${products.length} รายการ</div><div class="stat-label">สินค้าในร้าน</div><div class="stat-sub">พร้อมขายหน้าร้าน</div></div>
+    <button type="button" class="stat-card stat-card-action" aria-label="ดูรายละเอียดรายการค้างชำระ ${debtsError ? "" : `${debtCount} รายการ ยอดค้าง ${walletMoney(debtBalance)}`}" onclick="showView('debts')">${debtsContent}<span class="stat-label">รายการค้างชำระ</span></button>
+    <button type="button" class="stat-card stat-card-action" aria-label="ดูรายละเอียดเครดิตลูกค้า ${walletsError ? "" : `${walletMoney(walletBalance)} ${walletCount} บัญชี`}" onclick="showView('wallet')">${walletsContent}<span class="stat-label">เครดิตลูกค้าคงเหลือ</span></button>
+    <button type="button" class="stat-card stat-card-action" aria-label="ดูรายละเอียดสินค้าในร้าน ${products.length} รายการ" onclick="showView('manage')"><span class="stat-value">${products.length} รายการ</span><span class="stat-label">สินค้าในร้าน</span><span class="stat-sub">พร้อมขายหน้าร้าน</span></button>
   `;
   noteBox.textContent = failedMetrics.length
     ? "โหลดข้อมูลไม่สำเร็จ: " +
@@ -3719,6 +3719,10 @@ function clearPrivateViews() {
 async function refreshShop() {
   if (refreshBusy || !cloud || navigator.onLine === false) return;
   refreshBusy = true;
+  const refreshButton = document.getElementById("shopRefreshBtn");
+  refreshButton?.classList.add("is-loading");
+  refreshButton?.setAttribute("aria-busy", "true");
+  if (refreshButton) refreshButton.disabled = true;
   try {
     await loadCloudProducts();
     await flushLearning();
@@ -3726,6 +3730,9 @@ async function refreshShop() {
     syncStatus("เชื่อมต่อขาดช่วง · ข้อมูลราคาอาจยังไม่ล่าสุด");
   } finally {
     refreshBusy = false;
+    refreshButton?.classList.remove("is-loading");
+    refreshButton?.removeAttribute("aria-busy");
+    if (refreshButton) refreshButton.disabled = false;
   }
 }
 function downloadJson(value, name) {
