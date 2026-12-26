@@ -1,11 +1,11 @@
-const CACHE_VERSION = "price-checker-v20261226-home-redesign-1";
+const CACHE_VERSION = "price-checker-v20261226-home-space-1";
 const APP_SHELL = [
   "./",
   "./index.html",
   "./manifest.webmanifest",
-  "./app.css?v=20261226-home-redesign-1",
-  "./bootstrap.js?v=20261226-home-redesign-1",
-  "./app.js?v=20261226-home-redesign-1",
+  "./app.css?v=20261226-home-space-1",
+  "./bootstrap.js?v=20261226-home-space-1",
+  "./app.js?v=20261226-home-space-1",
   "./core.js",
   "./vendor/qrcode.js",
   "./wasm/shop_core.js",

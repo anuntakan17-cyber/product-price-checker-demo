@@ -575,7 +575,7 @@ function updateHomeEmptyGuide() {
     return;
   }
   const terms = getQuickSearchTerms();
-  const chipsHtml = terms.length
+  list.innerHTML = terms.length
     ? `<div class="home-sample-hints">${terms
         .map(
           (term) =>
@@ -583,7 +583,6 @@ function updateHomeEmptyGuide() {
         )
         .join("")}</div>`
     : "";
-  list.innerHTML = `<div class="home-empty-guide"><h3>เริ่มเช็กราคาหรือคิดเงินได้ทันที</h3><p>พิมพ์ชื่อสินค้าด้านบน หรือเปิดกล้องถ่ายสินค้าเพื่อให้ระบบช่วยจับคู่ราคา</p><div class="home-steps"><div class="home-step"><span class="home-step-num">1</span><span>พิมพ์ชื่อหรือสแกนรูป</span></div><div class="home-step"><span class="home-step-num">2</span><span>แตะยืนยันสินค้าลงบิล</span></div><div class="home-step"><span class="home-step-num">3</span><span>รับเงินสด, QR หรือจดค้าง</span></div></div>${chipsHtml}</div>`;
 }
 function renderProducts() {
   const input = document.getElementById("search");
