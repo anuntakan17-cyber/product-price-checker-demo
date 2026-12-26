@@ -1901,6 +1901,122 @@ button:active,.choose-photo:active { transform:scale(.98); }
 }
 
 /* Dashboard ภาพรวมร้าน: สตีตส์การ์ดเรียงกริด ตอบสนองทั้งจอกว้างและมือถือ */
+.dashboard-refresh {
+  width: 44px;
+  height: 44px;
+  min-width: 44px;
+  display: grid;
+  place-items: center;
+  flex: 0 0 44px;
+  padding: 0;
+  border: 1px solid #dbe8df;
+  border-radius: 50%;
+  background: #f7faf8;
+  color: var(--green);
+  box-shadow: 0 4px 12px #25423312;
+  transition: transform 160ms ease, background 160ms ease, border-color 160ms ease, box-shadow 160ms ease;
+}
+.dashboard-refresh svg {
+  width: 22px;
+  height: 22px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.dashboard-refresh:hover {
+  background: var(--mint);
+  border-color: #bdd9c7;
+  box-shadow: 0 7px 16px #2542331a;
+  transform: translateY(-1px);
+}
+.dashboard-refresh:active {
+  transform: translateY(0) scale(0.94);
+}
+.dashboard-refresh:focus-visible {
+  outline: 3px solid #176b4b;
+  outline-offset: 3px;
+}
+.dashboard-refresh.is-loading svg {
+  animation: dashboard-refresh-spin 700ms linear infinite;
+}
+.dashboard-refresh:disabled {
+  cursor: wait;
+  opacity: 0.72;
+}
+.dashboard-refresh.is-loading {
+  background: var(--mint);
+  border-color: #bcd8c7;
+}
+.sales-chart-card {
+  grid-column: 1 / -1;
+  min-height: 235px;
+}
+.sales-chart {
+  height: 118px;
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  align-items: end;
+  gap: 8px;
+  margin-top: 14px;
+  padding: 8px 4px 0;
+  border-radius: 14px;
+  background: linear-gradient(180deg, #f7faf8 0, #fbfcfb 100%);
+}
+.sales-chart-column {
+  height: 100%;
+  min-width: 0;
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  align-items: end;
+  justify-items: center;
+  gap: 4px;
+}
+.sales-chart-value {
+  max-width: 100%;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 10.5px;
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sales-chart-track {
+  width: min(38px, 72%);
+  height: 72px;
+  display: flex;
+  align-items: end;
+  border-radius: 8px 8px 3px 3px;
+  background: #edf3ef;
+  overflow: hidden;
+}
+.sales-chart-bar {
+  width: 100%;
+  min-height: 3px;
+  border-radius: 8px 8px 3px 3px;
+  background: linear-gradient(180deg, #57a77d, var(--green));
+  box-shadow: 0 3px 8px #176b4b24;
+}
+.sales-chart-column:last-child .sales-chart-bar {
+  background: linear-gradient(180deg, #84c39d, #176b4b);
+}
+.sales-chart-label {
+  max-width: 100%;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.2;
+  text-align: center;
+  white-space: nowrap;
+}
+@keyframes dashboard-refresh-spin {
+  to { transform: rotate(360deg); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .dashboard-refresh.is-loading svg {
+    animation-duration: 1.8s;
+  }
+}
 .stats-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));

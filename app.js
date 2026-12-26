@@ -1852,28 +1852,75 @@ async function loadHistory() {
   }
 }
 
-function dashboardTodayRange(now = new Date()) {
+function dashboardFiveDayRanges(now = new Date()) {
   const today = new Intl.DateTimeFormat("en-CA", {
     timeZone: "Asia/Bangkok",
   }).format(now);
-  const start = new Date(today + "T00:00:00+07:00");
-  return {
-    from: start.toISOString(),
-    to: new Date(start.getTime() + 24 * 60 * 60 * 1000).toISOString(),
-  };
+  const todayStart = new Date(today + "T00:00:00+07:00");
+  return Array.from({ length: 5 }, (_, index) => {
+    const start = new Date(
+      todayStart.getTime() - (4 - index) * 24 * 60 * 60 * 1000,
+    );
+    return {
+      start,
+      from: start.toISOString(),
+      to: new Date(start.getTime() + 24 * 60 * 60 * 1000).toISOString(),
+    };
+  });
+}
+
+function dashboardFiveDayChart(rows) {
+  const max = Math.max(...rows.map((row) => row.sales), 1);
+  const bars = rows
+    .map((row) => {
+      const height = row.sales > 0 ? Math.max(12, (row.sales / max) * 100) : 4;
+      const label = row.start.toLocaleDateString("th-TH", {
+        timeZone: "Asia/Bangkok",
+        day: "numeric",
+        month: "short",
+      });
+      return `
+        <div class="sales-chart-column">
+          <span class="sales-chart-value">${row.sales > 0 ? walletMoney(row.sales) : "0"}</span>
+          <div class="sales-chart-track" aria-label="${label} ยอดขาย ${walletMoney(row.sales)}">
+            <span class="sales-chart-bar" style="height:${height}%"></span>
+          </div>
+          <span class="sales-chart-label">${label}</span>
+        </div>
+      `;
+    })
+    .join("");
+  return `<div class="sales-chart" role="img" aria-label="ยอดขายย้อนหลัง 5 วัน">${bars}</div>`;
 }
 
 async function renderDashboard() {
   const requestVersion = ++dashboardVersion;
+  const refreshButton = document.getElementById("dashboardRefreshBtn");
+  const finishRefresh = () => {
+    if (requestVersion !== dashboardVersion) return;
+    refreshButton?.classList.remove("is-loading");
+    refreshButton?.removeAttribute("aria-busy");
+    if (refreshButton) refreshButton.disabled = false;
+  };
+  refreshButton?.classList.add("is-loading");
+  refreshButton?.setAttribute("aria-busy", "true");
+  if (refreshButton) refreshButton.disabled = true;
+
   const authVersion = accountVersion;
-  if (!canManage()) return;
+  if (!canManage()) {
+    finishRefresh();
+    return;
+  }
   const statsBox = document.getElementById("dashboardStats");
   const noteBox = document.getElementById("dashboardNote");
-  if (!statsBox || !noteBox) return;
+  if (!statsBox || !noteBox) {
+    finishRefresh();
+    return;
+  }
   statsBox.innerHTML = '<div class="sub">กำลังโหลดภาพรวม…</div>';
   noteBox.textContent = "";
 
-  const range = dashboardTodayRange();
+  const fiveDayRanges = dashboardFiveDayRanges();
 
   let todaySales = 0,
     todayCash = 0,
@@ -1902,11 +1949,26 @@ async function renderDashboard() {
       after = next;
     }
   };
-  const [totals, debts, wallets] = await Promise.allSettled([
-    cloud.rpc("shop_period_totals", {
-      p_from_time: range.from,
-      p_to_time: range.to,
-    }),
+  const [fiveSales, debts, wallets] = await Promise.allSettled([
+    Promise.all(
+      fiveDayRanges.map(async (day) => {
+        const result = await cloud.rpc("shop_period_totals", {
+          p_from_time: day.from,
+          p_to_time: day.to,
+        });
+        if (result.error) throw result.error;
+        if (!result.data || typeof result.data !== "object")
+          throw new Error("ข้อมูลยอดขายรายวันไม่ถูกต้อง");
+        const data = result.data;
+        return {
+          start: day.start,
+          sales: Number(data.sales || 0),
+          cash: Number(data.cash || 0),
+          qr: Number(data.qr || 0),
+          wallet: Number(data.wallet || 0),
+        };
+      }),
+    ),
     loadAllDebts().then((data) => ({ data })),
     cloud.rpc("search_customer_wallets", { p_search_text: "" }),
   ]);
@@ -1916,8 +1978,10 @@ async function renderDashboard() {
     authVersion !== accountVersion ||
     !canManage() ||
     dashboardView?.style.display !== "block"
-  )
+  ) {
+    if (requestVersion === dashboardVersion) finishRefresh();
     return;
+  }
 
   const failedMetrics = [];
   const resultError = (result) =>
@@ -1926,16 +1990,17 @@ async function renderDashboard() {
       : result.value?.error ||
         (!result.value?.data ? new Error("ไม่มีข้อมูล") : null);
 
-  const totalsError = resultError(totals);
+  const totalsError =
+    fiveSales.status === "rejected" ? fiveSales.reason : null;
   if (totalsError) {
     failedMetrics.push("ยอดขายวันนี้");
     console.error("โหลดแดชบอร์ดยอดขายไม่สำเร็จ", totalsError);
   } else {
-    const t = totals.value.data;
-    todaySales = Number(t.sales || 0);
-    todayCash = Number(t.cash || 0);
-    todayQr = Number(t.qr || 0);
-    todayWallet = Number(t.wallet || 0);
+    const latest = fiveSales.value.at(-1);
+    todaySales = latest.sales;
+    todayCash = latest.cash;
+    todayQr = latest.qr;
+    todayWallet = latest.wallet;
   }
 
   const debtsError = resultError(debts);
@@ -1977,7 +2042,7 @@ async function renderDashboard() {
         todayCash,
       )} · QR ${walletMoney(todayQr)} · เครดิต ${walletMoney(
         todayWallet,
-      )}</div>`;
+      )}</div>${dashboardFiveDayChart(fiveSales.value)}`;
   const debtsContent = debtsError
     ? unavailable
     : `<div class="stat-value">${debtCount} รายการ</div><div class="stat-sub">ค้างทั้งหมด ${walletMoney(
@@ -1989,7 +2054,7 @@ async function renderDashboard() {
         walletBalance,
       )}</div><div class="stat-sub">${walletCount} บัญชี</div>`;
   statsBox.innerHTML = `
-    <div class="stat-card">${salesContent}<div class="stat-label">ยอดขายวันนี้</div></div>
+    <div class="stat-card sales-chart-card">${salesContent}<div class="stat-label">ยอดขายวันนี้ · 5 วันย้อนหลัง</div></div>
     <div class="stat-card">${debtsContent}<div class="stat-label">รายการค้างชำระ</div></div>
     <div class="stat-card">${walletsContent}<div class="stat-label">เครดิตลูกค้าคงเหลือ</div></div>
     <div class="stat-card"><div class="stat-value">${products.length} รายการ</div><div class="stat-label">สินค้าในร้าน</div><div class="stat-sub">พร้อมขายหน้าร้าน</div></div>
@@ -2005,6 +2070,7 @@ async function renderDashboard() {
         minute: "2-digit",
       }) +
       " น. · ดูรายละเอียดได้ที่เมนูแต่ละรายการ";
+  finishRefresh();
 }
 
 function promptPayPayload(amount) {

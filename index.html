@@ -822,7 +822,18 @@
               <h2>แดชบอร์ดภาพรวม</h2>
               <p class="sub">ยอดขาย รายการค้างชำระ และเครดิตลูกค้าในภาพรวม</p>
             </div>
-            <button class="ghost" onclick="renderDashboard()">รีเฟรช</button>
+            <button
+              id="dashboardRefreshBtn"
+              class="dashboard-refresh"
+              type="button"
+              onclick="renderDashboard()"
+              aria-label="รีเฟรชแดชบอร์ด"
+              title="รีเฟรชแดชบอร์ด"
+            >
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M20 11a8 8 0 1 0-2.34 5.66M20 11V5m0 6h-6" />
+              </svg>
+            </button>
           </div>
           <div id="dashboardStats" class="stats-grid"></div>
           <p id="dashboardNote" class="sub" style="margin-top: 10px"></p>
