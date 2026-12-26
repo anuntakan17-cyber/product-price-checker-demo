@@ -453,6 +453,8 @@ function showView(v) {
     openLogin();
     return;
   }
+  if (v !== "dashboard") cancelDashboardRefreshStates();
+  activeView = v;
   for (let [id, display] of [
     ["scanView", v === "scan" ? "grid" : "none"],
     ["walletView", v === "wallet" ? "block" : "none"],
@@ -1893,18 +1895,19 @@ function dashboardFiveDayChart(rows) {
   return `<div class="sales-chart" role="img" aria-label="ยอดขายย้อนหลัง 5 วัน">${bars}</div>`;
 }
 
-async function renderDashboard() {
+async function renderDashboard(manageRefreshState = true) {
   const requestVersion = ++dashboardVersion;
-  const refreshButton = document.getElementById("dashboardRefreshBtn");
+  const refreshToken = Symbol("dashboard-refresh");
   const finishRefresh = () => {
-    if (requestVersion !== dashboardVersion) return;
-    refreshButton?.classList.remove("is-loading");
-    refreshButton?.removeAttribute("aria-busy");
-    if (refreshButton) refreshButton.disabled = false;
+    if (!manageRefreshState) return;
+    dashboardRefreshTokens.delete(refreshToken);
+    setSharedRefreshState(false, refreshToken);
   };
-  refreshButton?.classList.add("is-loading");
-  refreshButton?.setAttribute("aria-busy", "true");
-  if (refreshButton) refreshButton.disabled = true;
+  if (manageRefreshState) {
+    cancelDashboardRefreshStates();
+    dashboardRefreshTokens.add(refreshToken);
+    setSharedRefreshState(true, refreshToken);
+  }
 
   const authVersion = accountVersion;
   if (!canManage()) {
@@ -1979,7 +1982,7 @@ async function renderDashboard() {
     !canManage() ||
     dashboardView?.style.display !== "block"
   ) {
-    if (requestVersion === dashboardVersion) finishRefresh();
+    finishRefresh();
     return;
   }
 
@@ -3378,7 +3381,10 @@ let learningSyncBusy = false;
 let accountVersion = 0,
   dashboardVersion = 0,
   lastProductSync = 0,
-  refreshBusy = false;
+  refreshBusy = false,
+  activeView = "scan",
+  sharedRefreshTokens = new Set(),
+  dashboardRefreshTokens = new Set();
 let correctingImage = false,
   imageSearchVersion = 0,
   debtRows = [];
@@ -3716,13 +3722,73 @@ function clearPrivateViews() {
   document.getElementById("terminalCodeBox").hidden = true;
   showView("scan");
 }
+function setSharedRefreshState(loading, token) {
+  const button = document.getElementById("sharedRefreshBtn");
+  if (!button) return;
+  if (loading) sharedRefreshTokens.add(token);
+  else sharedRefreshTokens.delete(token);
+  const isLoading = sharedRefreshTokens.size > 0;
+  button.classList.toggle("is-loading", isLoading);
+  button.setAttribute("aria-busy", String(isLoading));
+  button.disabled = isLoading;
+}
+function cancelDashboardRefreshStates() {
+  for (const token of dashboardRefreshTokens) {
+    setSharedRefreshState(false, token);
+  }
+  dashboardRefreshTokens.clear();
+}
+async function refreshCurrentView() {
+  if (refreshBusy) return;
+  if (navigator.onLine === false) {
+    syncStatus("ออฟไลน์ · เชื่อมต่ออินเทอร์เน็ตก่อนรีเฟรช");
+    return;
+  }
+  if (activeView === "scan" || activeView === "manage") {
+    await refreshShop();
+    return;
+  }
+  if (!canManage()) {
+    toast("เข้าสู่ระบบด้วยบัญชีเจ้าของร้านหรือผู้ช่วยก่อน");
+    openLogin();
+    return;
+  }
+  const refreshToken = Symbol("view-refresh");
+  refreshBusy = true;
+  setSharedRefreshState(true, refreshToken);
+  try {
+    switch (activeView) {
+      case "debts":
+        await loadDebts();
+        break;
+      case "history":
+        await loadHistory();
+        break;
+      case "wallet":
+        await loadWalletDirectory();
+        break;
+      case "dashboard":
+        await renderDashboard(false);
+        break;
+      case "staff":
+        await Promise.all([renderStaff(), renderTerminals()]);
+        break;
+      default:
+        break;
+    }
+  } catch (error) {
+    console.error("Could not refresh current view", error);
+    syncStatus("รีเฟรชไม่สำเร็จ · ตรวจสอบการเชื่อมต่อ");
+  } finally {
+    refreshBusy = false;
+    setSharedRefreshState(false, refreshToken);
+  }
+}
 async function refreshShop() {
   if (refreshBusy || !cloud || navigator.onLine === false) return;
+  const refreshToken = Symbol("shop-refresh");
   refreshBusy = true;
-  const refreshButton = document.getElementById("shopRefreshBtn");
-  refreshButton?.classList.add("is-loading");
-  refreshButton?.setAttribute("aria-busy", "true");
-  if (refreshButton) refreshButton.disabled = true;
+  setSharedRefreshState(true, refreshToken);
   try {
     await loadCloudProducts();
     await flushLearning();
@@ -3730,9 +3796,7 @@ async function refreshShop() {
     syncStatus("เชื่อมต่อขาดช่วง · ข้อมูลราคาอาจยังไม่ล่าสุด");
   } finally {
     refreshBusy = false;
-    refreshButton?.classList.remove("is-loading");
-    refreshButton?.removeAttribute("aria-busy");
-    if (refreshButton) refreshButton.disabled = false;
+    setSharedRefreshState(false, refreshToken);
   }
 }
 function downloadJson(value, name) {

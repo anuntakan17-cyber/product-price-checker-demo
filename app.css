@@ -871,6 +871,60 @@ button {
 .account-bar .sub {
   margin: 0;
 }
+.account-status .sub {
+  min-width: 0;
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+.shared-refresh {
+  display: grid;
+  place-items: center;
+  flex: 0 0 48px;
+  width: 48px;
+  height: 48px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  background: #f9fcfa;
+  color: var(--green);
+  box-shadow: 0 2px 8px rgba(23, 107, 75, 0.12);
+  cursor: pointer;
+  transition:
+    background-color 0.16s ease,
+    box-shadow 0.16s ease,
+    transform 0.16s ease;
+}
+.shared-refresh:hover:not(:disabled) {
+  background: #eff7f2;
+  box-shadow: 0 3px 10px rgba(23, 107, 75, 0.18);
+}
+.shared-refresh:focus-visible {
+  outline: 3px solid var(--green);
+  outline-offset: 3px;
+}
+.shared-refresh:disabled {
+  cursor: wait;
+  opacity: 0.78;
+}
+.shared-refresh svg {
+  width: 25px;
+  height: 25px;
+}
+.shared-refresh.is-loading svg {
+  animation: shared-refresh-spin 0.8s linear infinite;
+}
+@keyframes shared-refresh-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .shared-refresh,
+  .shared-refresh.is-loading svg {
+    animation: none;
+    transition: none;
+  }
+}
 .account-actions {
   display: flex;
   gap: 8px;

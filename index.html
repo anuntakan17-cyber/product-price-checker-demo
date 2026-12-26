@@ -22,7 +22,7 @@
       type="image/png"
     />
     <link rel="apple-touch-icon" href="./icons/icon-192.png" sizes="192x192" />
-    <link rel="stylesheet" href="./app.css?v=20261226-home-refresh-1" />
+    <link rel="stylesheet" href="./app.css?v=20261226-shared-refresh-1" />
   </head>
   <body>
     <main class="app">
@@ -113,18 +113,26 @@
         <div class="account-status">
           <div id="syncStatus" class="sub">กำลังเชื่อมต่อข้อมูลร้าน…</div>
           <button
-            id="shopRefreshBtn"
-            class="dashboard-refresh"
+            id="sharedRefreshBtn"
+            class="shared-refresh"
             type="button"
-            onclick="refreshShop()"
-            aria-label="รีเฟรชข้อมูลสินค้า"
-            title="รีเฟรชข้อมูลสินค้า"
+            onclick="refreshCurrentView()"
+            aria-label="รีเฟรชข้อมูลหน้านี้"
+            title="รีเฟรชข้อมูลหน้านี้"
           >
-            <svg viewBox="0 0 24 24" aria-hidden="true">
-              <path d="M20 7v5h-5"></path>
-              <path d="M4.9 9a8 8 0 0 1 13.3-3L20 8"></path>
-              <path d="M4 17v-5h5"></path>
-              <path d="M19.1 15a8 8 0 0 1-13.3 3L4 16"></path>
+            <svg
+              aria-hidden="true"
+              viewBox="0 0 24 24"
+              fill="none"
+              xmlns="http://www.w3.org/2000/svg"
+            >
+              <path
+                d="M20 7v5h-5M20 12a8 8 0 1 0-2.35 5.65"
+                stroke="currentColor"
+                stroke-width="2.5"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              />
             </svg>
           </button>
         </div>
@@ -301,7 +309,6 @@
               <h2>รายการค้างชำระ</h2>
               <p class="sub">รายการนี้ดูได้เฉพาะเจ้าของร้านและผู้ช่วย</p>
             </div>
-            <button class="ghost" onclick="loadDebts()">รีเฟรช</button>
           </div>
           <input
             id="debtCustomerSearch"
@@ -323,7 +330,6 @@
               <h2>ประวัติการชำระ</h2>
               <p class="sub">ยอดขาย การรับเงิน และความเคลื่อนไหวเครดิตลูกค้า</p>
             </div>
-            <button class="ghost" onclick="loadHistory()">รีเฟรช</button>
           </div>
           <div class="history-filter">
             <label class="history-date-field" for="historyFromDate">
@@ -625,7 +631,6 @@
               <h2>เครดิตลูกค้า</h2>
               <p class="sub">1 เครดิต = ฿1 · เติมเงินสดหรือ QR และตรวจยอดคงเหลือ</p>
             </div>
-            <button class="ghost" onclick="loadWalletDirectory()">รีเฟรช</button>
           </div>
           <label class="login-label" for="walletTopupName">ชื่อลูกค้า</label
           ><input
@@ -839,18 +844,6 @@
               <h2>แดชบอร์ดภาพรวม</h2>
               <p class="sub">ยอดขาย รายการค้างชำระ และเครดิตลูกค้าในภาพรวม</p>
             </div>
-            <button
-              id="dashboardRefreshBtn"
-              class="dashboard-refresh"
-              type="button"
-              onclick="renderDashboard()"
-              aria-label="รีเฟรชแดชบอร์ด"
-              title="รีเฟรชแดชบอร์ด"
-            >
-              <svg viewBox="0 0 24 24" aria-hidden="true">
-                <path d="M20 11a8 8 0 1 0-2.34 5.66M20 11V5m0 6h-6" />
-              </svg>
-            </button>
           </div>
           <div id="dashboardStats" class="stats-grid"></div>
           <p id="dashboardNote" class="sub" style="margin-top: 10px"></p>
@@ -896,6 +889,6 @@
         });
       }
     </script>
-    <script type="module" src="./bootstrap.js?v=20261226-home-refresh-1"></script>
+    <script type="module" src="./bootstrap.js?v=20261226-shared-refresh-1"></script>
   </body>
 </html>
